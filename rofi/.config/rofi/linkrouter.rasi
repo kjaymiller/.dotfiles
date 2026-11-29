@@ -1,0 +1,82 @@
+/* link-router picker — Catppuccin Mocha, matches launcher look */
+* {
+    font: "JetBrainsMono Nerd Font 11";
+    background-color: transparent;
+    text-color: #cdd6f4ff;
+}
+
+window {
+    location: center;
+    width: 520px;
+    padding: 12px 16px;
+    background-color: #1e1e2edd;
+    border: 2px;
+    border-color: #a979ecff;
+    border-radius: 12px;
+}
+
+mainbox {
+    children: [ inputbar, message, listview ];
+    spacing: 6px;
+}
+
+inputbar {
+    padding: 4px 8px;
+    children: [ prompt, entry ];
+}
+
+prompt {
+    text-color: #a979ecff;
+    font: "JetBrainsMono Nerd Font Bold 11";
+    margin: 0 6px 0 0;
+}
+
+entry {
+    text-color: #cdd6f4ff;
+    placeholder: "";
+}
+
+message {
+    padding: 6px 8px;
+    border-radius: 8px;
+    background-color: #313244aa;
+}
+
+textbox {
+    text-color: #cdd6f4ff;
+    font: "JetBrainsMono Nerd Font 9";
+}
+
+listview {
+    lines: 5;
+    fixed-height: false;
+    scrollbar: false;
+    spacing: 2px;
+    padding: 4px 0 0 0;
+}
+
+element {
+    padding: 4px 8px;
+    border-radius: 8px;
+    children: [ element-icon, element-text ];
+}
+
+element normal.active, element normal.normal {
+    background-color: transparent;
+}
+
+element-icon {
+    size: 1.3em;
+    margin: 0 8px 0 0;
+}
+
+element-text {
+    text-color: inherit;
+    highlight: #f38ba8ff;
+    vertical-align: 0.5;
+}
+
+element selected.normal, element selected.active {
+    background-color: #89b4faff;
+    text-color: #1e1e2eff;
+}

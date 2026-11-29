@@ -29,6 +29,7 @@ input {
     // Omitting settings disables them, or leaves them at their default values.
     // All commented-out settings here are examples, not defaults.
     touchpad {
+        click-method "clickfinger"
         // off
         // tap 
         // dwt
@@ -272,6 +273,8 @@ layout {
 
 // This line starts waybar, a commonly used bar for Wayland compositors.
 spawn-at-startup "waybar"
+// Notifications: mako, config at ~/.config/mako/config
+spawn-at-startup "mako"
 spawn-at-startup "python3" "/home/kjaymiller/.local/bin/openrouter-spend-widget.py"
 spawn-at-startup "gjs" "-m" "/home/kjaymiller/.local/bin/deskcal"
 spawn-at-startup "gjs" "-m" "/home/kjaymiller/.local/bin/deskclock"
@@ -279,6 +282,13 @@ spawn-at-startup "gjs" "-m" "/home/kjaymiller/.local/bin/deskclock"
 // Wallpaper: wpaperd runs as a systemd user service (graphical-session.target),
 // config at ~/.config/wpaperd/wallpaper.toml
 spawn-at-startup "systemctl" "--user" "start" "wpaperd.service"
+
+// Speaker tuning: EasyEffects with the Lenovo/Dolby preset (Dolby-Warm).
+// Runs headless; apps get the tuning by playing to "Easy Effects Sink".
+// See ~/.dotfiles/docs/dolby-atmos-plan.md
+spawn-at-startup "easyeffects" "--hide-window"
+// Force Dolby-Warm on and global bypass off every login (bypass state can stick across reboots).
+spawn-sh-at-startup "sleep 6; easyeffects -l Dolby-Warm; easyeffects -b 2"
 
 // To run a shell command (with variables, pipes, etc.), use spawn-sh-at-startup:
 // spawn-sh-at-startup "qs -c ~/source/qs/MyAwesomeShell"
@@ -320,22 +330,22 @@ animations {
 
 // Work around WezTerm's initial configure bug
 // by setting an empty default-column-width.
-window-rule {
+// window-rule {
     // This regular expression is intentionally made as specific as possible,
     // since this is the default config, and we want no false positives.
     // You can get away with just app-id="wezterm" if you want.
-    match app-id=r#"^org\.wezfurlong\.wezterm$"#
-    default-column-width {}
-}
+    // match app-id=r#"^org\.wezfurlong\.wezterm$"#
+    // default-column-width {}
+// }
 
 // Open the Firefox picture-in-picture player as floating by default.
-window-rule {
+// window-rule {
     // This app-id regular expression will work for both:
     // - host Firefox (app-id is "firefox")
     // - Flatpak Firefox (app-id is "org.mozilla.firefox")
-    match app-id=r#"firefox$"# title="^Picture-in-Picture$"
-    open-floating true
-}
+    // match app-id=r#"firefox$"# title="^Picture-in-Picture$"
+    // open-floating true
+// }
 
 // OpenRouter spend widget: layer-shell surface pinned to the backdrop,
 // visible on the background behind every workspace.
@@ -347,6 +357,13 @@ layer-rule {
 // Deskclock widget: big purple clock centered in the backdrop.
 layer-rule {
     match namespace=r#"^deskclock$"#
+    place-within-backdrop true
+}
+
+// Deskcal widget: calendar + upcoming events pinned to the backdrop,
+// below the OpenRouter spend widget.
+layer-rule {
+    match namespace=r#"^deskcal$"#
     place-within-backdrop true
 }
 
@@ -397,11 +414,14 @@ binds {
     Mod+Shift+Slash { show-hotkey-overlay; }
 
     // Suggested binds for running programs: terminal, app launcher, screen locker.
-    Mod+T hotkey-overlay-title="Open a Terminal: Zellij" { spawn "niri-focus-zellij"; }
+    Mod+T hotkey-overlay-title="Open a Terminal: Ghostty" { spawn "ghostty"; }
     Mod+Y hotkey-overlay-title="Open Calendar: rofi calendar" { spawn "/home/kjaymiller/.local/bin/cal-rofi"; }
     Mod+Shift+Y hotkey-overlay-title="Toggle desktop calendar widget" { spawn "/home/kjaymiller/.local/bin/toggle-widget" "cal"; }
     Mod+Shift+C hotkey-overlay-title="Toggle desktop clock widget" { spawn "/home/kjaymiller/.local/bin/toggle-widget" "clock"; }
-    Mod+Space hotkey-overlay-title="Launcher: rofi (apps/files/web search)" { spawn "rofi" "-show" "drun" "-modi" "drun,files:/home/kjaymiller/.local/bin/rofi-files,web:/home/kjaymiller/.local/bin/rofi-web" "-theme" "/home/kjaymiller/.config/rofi/launcher.rasi"; }
+    Mod+Shift+O hotkey-overlay-title="Toggle OpenRouter spend widget" { spawn "/home/kjaymiller/.local/bin/toggle-widget" "spend"; }
+    Mod+Shift+B hotkey-overlay-title="Toggle link router (route links by source app)" { spawn "/home/kjaymiller/.local/bin/link-router-toggle"; }
+    Mod+Shift+S hotkey-overlay-title="Toggle stream: butt (record + broadcast)" { spawn "/home/kjaymiller/.local/bin/stream"; }
+    Mod+Space hotkey-overlay-title="Launcher: rofi (apps/files/web/audio)" { spawn "rofi" "-show" "apps" "-modi" "apps:/home/kjaymiller/.local/bin/rofi-apps,files:/home/kjaymiller/.local/bin/rofi-files,web:/home/kjaymiller/.local/bin/rofi-web,audio:/home/kjaymiller/.local/bin/rofi-audio" "-show-icons" "-theme" "/home/kjaymiller/.config/rofi/launcher.rasi"; }
     Super+Alt+L hotkey-overlay-title="Lock the Screen: swaylock" { spawn "swaylock"; }
 
     // Use spawn-sh to run a shell command. Do this if you need pipes, multiple commands, etc.
@@ -409,14 +429,12 @@ binds {
     // For example, this is a standard bind to toggle the screen reader (orca).
     Super+Alt+S allow-when-locked=true hotkey-overlay-title=null { spawn-sh "pkill orca || exec orca"; }
 
-    // Example volume keys mappings for PipeWire & WirePlumber.
-    // The allow-when-locked=true property makes them work even when the session is locked.
-    // Using spawn-sh allows to pass multiple arguments together with the command.
-    // "-l 1.0" limits the volume to 100%.
-    XF86AudioRaiseVolume allow-when-locked=true { spawn-sh "wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.1+ -l 1.0"; }
-    XF86AudioLowerVolume allow-when-locked=true { spawn-sh "wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.1-"; }
-    XF86AudioMute        allow-when-locked=true { spawn-sh "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"; }
-    XF86AudioMicMute     allow-when-locked=true { spawn-sh "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"; }
+    // Volume keys: change volume via wpctl and show an OSD-style mako popup
+    // (widgets/.local/bin/volume-notify). "-l 1.0" limits the volume to 100%.
+    XF86AudioRaiseVolume allow-when-locked=true hotkey-overlay-title=null { spawn "/home/kjaymiller/.local/bin/volume-notify" "up"; }
+    XF86AudioLowerVolume allow-when-locked=true hotkey-overlay-title=null { spawn "/home/kjaymiller/.local/bin/volume-notify" "down"; }
+    XF86AudioMute        allow-when-locked=true hotkey-overlay-title=null { spawn "/home/kjaymiller/.local/bin/volume-notify" "mute"; }
+    XF86AudioMicMute     allow-when-locked=true hotkey-overlay-title=null { spawn-sh "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"; }
 
     // Example media keys mapping using playerctl.
     // This will work with any MPRIS-enabled media player.
