@@ -1,0 +1,43 @@
+# Global espanso matches
+# Docs: https://espanso.org/docs/matches/basics/
+
+matches:
+  #Personal
+  - trigger: ";name"
+    replace: "Jay Miller"
+  - trigger: ";user"
+    replace: "kjaymiller"
+  - trigger: ";linked"
+    replace: "https://linkedin.com/in/kjaymiller"
+  - trigger: "kmio"
+    replace: "https://kjaymiller.com"
+  - trigger: "addr"
+    replace: "2443 Retreat Close\nMarietta, GA 30066"
+  - trigger: ";gmail"
+    replace: "kjaymiller@gmail.com"
+    #
+  # Date & time
+  - trigger: ";date"
+    replace: "{{current_date}}"
+    vars:
+      - name: current_date
+        type: date
+        params:
+          format: "%Y-%m-%d"
+
+  - trigger: ";time"
+    replace: "{{current_time}}"
+    vars:
+      - name: current_time
+        type: date
+        params:
+          format: "%H:%M"
+
+  # Shell expansion example
+  - trigger: ":ip"
+    replace: "{{output}}"
+    vars:
+      - name: output
+        type: shell
+        params:
+          cmd: "curl -s https://api.ipify.org"

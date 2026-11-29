@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# open-in-discord <url>: convert a discord web link to discord:// and open it
+# in the Discord app (flatpak). Used as a link-router "browser".
+url="${1:-}"
+case "$url" in
+    *://discord.gg/*)                         path="invite/${url#*://discord.gg/}" ;;
+    *://*discord.com/*|*://*discordapp.com/*) path="${url#*://*/}" ;;
+    *) path="" ;;
+esac
+if [[ -n "$path" ]]; then
+    exec flatpak run com.discordapp.Discord "discord://-/${path}"
+fi
+exec flatpak run com.discordapp.Discord

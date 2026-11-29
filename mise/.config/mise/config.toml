@@ -5,29 +5,47 @@ zsh = true
 zshrc = false
 
 [bootstrap.packages]
-"dnf:gcc" = "latest"                  # cc — Rust linker, required by cargo:wpaperd
+"dnf:gcc" = "latest"                # cc — Rust linker, required by cargo:wpaperd
 "dnf:gcc-c++" = "latest"
 "dnf:make" = "latest"
-"dnf:pkgconf-pkg-config" = "latest"    # pkg-config — finds .pc files for native deps
-"dnf:libxcb-devel" = "latest"          # needed by wpaperd
-"dnf:libxkbcommon-devel" = "latest"    # needed by wpaperd
+"dnf:pkgconf-pkg-config" = "latest" # pkg-config — finds .pc files for native deps
+"dnf:libxcb-devel" = "latest"       # needed by wpaperd
+"dnf:libxkbcommon-devel" = "latest" # needed by wpaperd
 "dnf:openssl-devel" = "latest"
+"dnf:perl" = "latest"              # full core-modules bundle — vendored OpenSSL 1.1.1 build (curl-sys, needed by cargo:tickrs)
+                                      # (needs FindBin, File::Compare, … — don't cherry-pick perl-* subpackages)
 "dnf:postgresql-server" = "latest"
 "dnf:niri" = "latest"               # Wayland compositor — session config in dotfiles niri/
-"dnf:niri-settings" = "latest"       # niri settings helper
-"dnf:waybar" = "latest"              # status bar (spawned by niri at startup)
-"dnf:rofi" = "latest"                # launcher (Mod+Space; rofi package themes)
-"dnf:swaylock" = "latest"            # screen locker (Super+Alt+L)
-"dnf:brightnessctl" = "latest"       # brightness keys (XF86MonBrightness*)
-"dnf:playerctl" = "latest"           # media keys (XF86Audio* via MPRIS)
-"dnf:lxpolkit" = "latest"            # polkit agent (spawned by niri at startup)
-"dnf:wayland-devel" = "latest"     # wayland-client.pc — needed by wpaperd
-"dnf:fontconfig-devel" = "latest"  # needed by wpaperd
-"dnf:mesa-libEGL-devel" = "latest" # egl.pc — needed by wpaperd transitions
+"dnf:niri-settings" = "latest"      # niri settings helper
+"dnf:waybar" = "latest"             # status bar (spawned by niri at startup)
+"dnf:rofi" = "latest"               # launcher (Mod+Space; rofi package themes)
+"dnf:mako" = "latest"
+"dnf:brightnessctl" = "latest"      # brightness keys (XF86MonBrightness*)
+"dnf:playerctl" = "latest"          # media keys (XF86Audio* via MPRIS)
+"dnf:lxpolkit" = "latest"           # polkit agent (spawned by niri at startup)
+"dnf:wayland-devel" = "latest"      # wayland-client.pc — needed by wpaperd
+"dnf:fontconfig-devel" = "latest"   # needed by wpaperd
+"dnf:mesa-libEGL-devel" = "latest"  # egl.pc — needed by wpaperd transitions
+"dnf:butt" = "latest"               # Broadcast Using This Tool — streams to Icecast + records locally (Audio Hijack successor)
+"dnf:qpwgraph" = "latest"           # PipeWire patchbay — route app audio to recorder/stream
+"dnf:helvum" = "latest"             # PipeWire patchbay (alternative to qpwgraph)
+"dnf:pavucontrol" = "latest"        # per-app audio routing (set recording source to a monitor)
+"dnf:audacity" = "latest"           # audio editor for post-production
+"dnf:espanso-wayland" = "latest"    # text-expansion — requires Terra repo (one-time: ~/.dotfiles/bootstrap/install-terra-repo.sh)
 
 
 [bootstrap.repos]
 "~/kjaymiller.com" = { url = "git@github.com:kjaymiller/kjaymiller.com.git" }
+
+[tasks.bootstrap]
+description = "Install Nerd Font (default JetBrainsMono) into ~/.local/share/fonts"
+run = "~/.dotfiles/bootstrap/install-nerd-fonts.sh"
+dir = "~"
+
+[tasks.espanso]
+description = "Set up espanso: Terra repo check, dnf install, setcap, systemd service"
+run = "~/.dotfiles/bootstrap/espanso.sh"
+dir = "~"
 
 [tools]
 1password = "latest"
@@ -56,10 +74,14 @@ pi = "latest"
 starship = "latest"
 zellij = "latest"
 zoxide = "latest"
-"aqua:dylanaraps/neofetch" = "latest"
+node = "latest"                                                                                                                                                                              # node runtime — openrouter-spend-gen.mjs (spend dashboard timer)
+"aqua:Macchina-CLI/macchina" = "latest"
 uv = "latest"
 rust = "latest"
+ollama = "latest"
 "cargo:wpaperd" = "latest"
+"cargo:wpaperctl" = "latest"
+"cargo:tickrs" = "latest"
 
 
 [dotfiles]

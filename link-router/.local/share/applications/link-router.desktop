@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Link Router
+Comment=Route links to a browser based on the source app (rofi picker fallback)
+Exec=/home/kjaymiller/.local/bin/link-router %u
+Icon=web-browser
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/unknown;x-scheme-handler/about;x-scheme-handler/http;x-scheme-handler/https;text/html;application/xhtml+xml;

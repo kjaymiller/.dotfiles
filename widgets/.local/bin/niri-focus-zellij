@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Mod+T: focus an existing terminal window, or open a new one running zellij.
+
+if [ -n "$NIRI_SOCKET" ] && command -v niri >/dev/null 2>&1; then
+    win_id=$(niri msg --json windows 2>/dev/null | python3 -c '
+import json, sys
+try:
+    wins = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+for w in wins:
+    if "ghostty" in (w.get("app-id") or "").lower():
+        print(w["id"])
+        break
+')
+    if [ -n "$win_id" ]; then
+        exec niri msg action focus-window --id "$win_id"
+    fi
+fi
+
+setsid ghostty -e zellij >/dev/null 2>&1 </dev/null

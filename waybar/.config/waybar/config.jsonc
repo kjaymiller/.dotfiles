@@ -2,7 +2,15 @@
   "layer": "top",
   "position": "top",
   "modules-left": ["niri/workspaces", "niri/window"],
-  "modules-right": ["group/net", "group/sys", "custom/battery", "group/cal"],
+  "modules-right": ["custom/stream", "group/net", "group/sys", "group/cal"],
+  "custom/stream": {
+    "exec": "~/.config/waybar/stream-status.sh",
+    "return-type": "json",
+    "interval": 2,
+    // stream(1) pokes RTMIN+8 after start/stop so the indicator flips instantly
+    "signal": 8,
+    "on-click": "~/.local/bin/stream toggle",
+  },
   "niri/workspaces": {
     "max-length": 50,
     "format": "{}",
@@ -24,8 +32,8 @@
     "on-click": "ts-menu",
   },
   "network#wifi": {
-    "interface": "wld0",
-    "format-disconnected": "󰤭 offline",
+    // no "interface": waybar follows the default-route interface,
+    // so this works on any machine (wifi or ethernet)
     "format-icons": ["󰤯", "󰤟", "󰤢", "󰤥", "󰤨"], // none, weak → strong
     "format-ethernet": "󰈀 ",
     "format-disconnected": "󰤭 ",
@@ -44,7 +52,7 @@
   },
   "group/sys": {
     "orientation": "horizontal",
-    "modules": ["cpu", "memory"],
+    "modules": ["cpu", "memory", "custom/battery"],
   },
   "cpu": {
     "interval": 5,

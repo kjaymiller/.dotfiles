@@ -10,7 +10,15 @@ sys.path.insert(0, "/home/kjaymiller/.local/bin")
 import deskcal_data  # noqa: E402
 
 CACHE = os.path.expanduser("~/.cache/deskcal.markup")
+AGENDA_CACHE = os.path.expanduser("~/.cache/deskcal-agenda.markup")
 LOCK = os.path.expanduser("~/.cache/deskcal.lock")
+
+
+def write_atomic(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
 
 
 def main():
@@ -22,19 +30,22 @@ def main():
         return 0
 
     last = None
+    last_agenda = None
     while True:
         try:
-            markup = deskcal_data.render_with_summaries()
-            text = "\n".join(markup) + "\n"
-            if text != last:
-                tmp = CACHE + ".tmp"
-                with open(tmp, "w") as f:
-                    f.write(text)
-                os.replace(tmp, CACHE)
-                last = text
+            grid, agenda = deskcal_data.render_with_summaries()
+            grid_text = "\n".join(grid) + "\n"
+            agenda_text = "\n".join(agenda) + "\n"
+            if grid_text != last:
+                write_atomic(CACHE, grid_text)
+                last = grid_text
+            if agenda_text != last_agenda:
+                write_atomic(AGENDA_CACHE, agenda_text)
+                last_agenda = agenda_text
         except Exception as e:
-            with open(CACHE, "w") as f:
-                f.write(f'<span foreground="#f53c3c">calendar error: {e}</span>')
+            err = f'<span foreground="#f53c3c">calendar error: {e}</span>'
+            write_atomic(CACHE, err + "\n")
+            write_atomic(AGENDA_CACHE, err + "\n")
         time.sleep(60)
 
 

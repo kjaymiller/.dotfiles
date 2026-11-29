@@ -1,0 +1,7 @@
+
+[Default Applications]
+text/html=link-router.desktop
+x-scheme-handler/http=link-router.desktop
+x-scheme-handler/https=link-router.desktop
+x-scheme-handler/about=link-router.desktop
+x-scheme-handler/unknown=link-router.desktop

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Calendar popup (rofi calmenu.rasi): month grid + agenda from GNOME calendar.
+# Also used as the waybar clock/calendar on-click handler.
+
+# Selections do nothing; only the initial call renders the calendar.
+[ -n "${1:-}" ] && exit 0
+
+echo -en "\0markup-rows\x1ftrue\n"
+exec python3 "$HOME/.local/bin/deskcal_data.py"

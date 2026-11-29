@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# ts-menu: rofi menu for tailscale.
+# Invoked by the waybar custom/tailscale module's on-click.
+#
+# - daemon/backend off -> bring it up (systemctl start tailscaled, tailscale up)
+# - running            -> menu of tailnet peers; select one to copy its IP
+
+set -euo pipefail
+
+theme="${XDG_CONFIG_HOME:-$HOME/.config}/rofi/launcher.rasi"
+[ -f "$theme" ] || theme=""
+rofi_cmd() {
+    if [ -n "$theme" ]; then
+        rofi -dmenu -i -theme "$theme" "$@"
+    else
+        rofi -dmenu -i "$@"
+    fi
+}
+
+notify() {
+    notify-send -t 3000 "tailscale" "$1" 2>/dev/null &
+}
+
+state() {
+    local json
+    json=$(tailscale status --json 2>/dev/null) || { echo "NoDaemon"; return; }
+    jq -r '.BackendState // "NoDaemon"' <<<"$json"
+}
+
+st=$(state)
+
+# --- off: bring the tailnet up -------------------------------------------
+if [ "$st" != "Running" ]; then
+    if [ "$st" = "NoDaemon" ]; then
+        # start the system daemon (polkit will prompt for auth if needed)
+        pkexec systemctl start tailscaled || { notify "could not start tailscaled"; exit 1; }
+        sleep 2
+    fi
+    if ! out=$(tailscale up 2>&1); then
+        # needs login: tailscale prints an auth URL, open it and wait
+        url=$(printf '%s\n' "$out" | grep -o 'https://login.tailscale.com[^ ]*' | head -1)
+        if [ -n "$url" ]; then
+            notify "login required — opening browser"
+            setsid xdg-open "$url" >/dev/null 2>&1
+            tailscale up >/dev/null 2>&1 && notify "connected to tailnet" || notify "login not completed"
+        else
+            notify "failed: $out"
+            exit 1
+        fi
+    else
+        notify "tailscale is up"
+    fi
+    exit 0
+fi
+
+# --- running: peer menu ---------------------------------------------------
+# NOTE: CurAddr is empty for most peers; @tsv would emit a double tab there,
+# and `read` with IFS=$'\t' collapses consecutive whitespace delimiters,
+# shifting every later field left. Use "-" as a placeholder so fields keep
+# their positions, and keep the parsed values in parallel arrays so the
+# selection is matched back by exact text instead of re-parsed.
+nl=$'\n'
+menu="󰀩 Down (stop tailscale)"
+declare -a rows ips hosts
+while IFS=$'\t' read -r online active curaddr ip host os; do
+    [ "$online" = "true" ] && dot="●" || dot="○"
+    # active connections: direct address or DERP relay
+    conn=""
+    if [ "$active" = "true" ]; then
+        if [ "$curaddr" != "-" ]; then conn=" 󰩟 direct"; else conn=" 󰩟 relay"; fi
+    fi
+    case "$os" in
+        linux)            icon="󰌽" ;;
+        windows)          icon="󰍲" ;;
+        darwin|iOS|macOS) icon="󰀵" ;;
+        android)          icon="󰀲" ;;
+        *)                icon="" ;;
+    esac
+    row="$dot $icon $host ($ip)$conn"
+    rows+=("$row") ips+=("$ip") hosts+=("$host")
+    menu+="$nl$row"
+done < <(tailscale status --json 2>/dev/null | jq -r '
+    [.Peer[]] |
+    sort_by(if .Online then 0 else 1 end, .HostName)[] |
+    [.Online, .Active, (.CurAddr // "-"), (.TailscaleIPs[0] // "-"), .HostName, .OS] | @tsv')
+
+choice=$(printf '%s\n' "$menu" | rofi_cmd -p "󰌘 tailnet" -dmenu) || exit 0
+
+# --- stop tailscale --------------------------------------------------------
+if [[ "$choice" == "󰀩 Down (stop tailscale)" ]]; then
+    tailscale down >/dev/null 2>&1 && notify "tailscale is down" || notify "failed to stop tailscale"
+    exit 0
+fi
+
+[ -z "$choice" ] && exit 0
+
+# match the selection back to its row and copy the peer's IP
+for i in "${!rows[@]}"; do
+    if [[ "${rows[i]}" == "$choice" ]]; then
+        if [[ "${ips[i]}" == "-" ]]; then
+            notify "no tailscale IP for ${hosts[i]}"
+            exit 1
+        fi
+        printf '%s' "${ips[i]}" | wl-copy && notify "copied ${ips[i]} (${hosts[i]})"
+        exit 0
+    fi
+done
+notify "could not parse selection"
+exit 1

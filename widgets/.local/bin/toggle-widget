@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Toggle the desktop widgets: `toggle-widget cal|clock|spend`
+
+case "$1" in
+cal)
+    widget="deskcal"
+    pattern="gjs -m .*/deskcal$"
+    cmd=(gjs -m "$HOME/.local/bin/deskcal")
+    ;;
+clock)
+    widget="deskclock"
+    pattern="gjs -m .*/deskclock$"
+    cmd=(gjs -m "$HOME/.local/bin/deskclock")
+    ;;
+spend)
+    widget="openrouter-spend"
+    pattern="python3 .*/openrouter-spend-widget\\.py$"
+    cmd=(python3 "$HOME/.local/bin/openrouter-spend-widget.py")
+    ;;
+*)
+    echo "usage: toggle-widget cal|clock|spend" >&2
+    exit 1
+    ;;
+esac
+
+if pgrep -f "$pattern" >/dev/null 2>&1; then
+    pkill -f "$pattern"
+    # the calendar widget has a background daemon that feeds it events
+    [ "$widget" = "deskcal" ] && pkill -f "deskcal-daemon.py"
+else
+    setsid "${cmd[@]}" >/dev/null 2>&1 </dev/null
+fi

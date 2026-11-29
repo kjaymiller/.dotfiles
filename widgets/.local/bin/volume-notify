@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# volume-notify — change default sink volume/mute and show a mako OSD-style popup.
+# usage: volume-notify {up|down|mute} [step]
+#
+# Uses gdbus instead of notify-send because mako only honors replaces-id for
+# ids it returned itself (it ignores client-chosen ids). The returned id is
+# kept in a state file so every adjustment replaces the same popup.
+# The level is drawn as a thin text bar (block chars) instead of mako's
+# `value` hint, which fills the whole popup block.
+set -euo pipefail
+
+SINK="@DEFAULT_AUDIO_SINK@"
+STEP="${2:-5%}"
+STATE="${XDG_RUNTIME_DIR:-/tmp}/volume-notify-id"
+TIMEOUT_MS=1500
+
+case "${1:-}" in
+  up)   wpctl set-mute "$SINK" 0; wpctl set-volume "$SINK" "${STEP}+" -l 1.0 ;;
+  down) wpctl set-mute "$SINK" 0; wpctl set-volume "$SINK" "${STEP}-" ;;
+  mute) wpctl set-mute "$SINK" toggle ;;
+  *)
+    echo "usage: volume-notify {up|down|mute} [step]" >&2
+    exit 1
+    ;;
+esac
+
+read -r _ vol muted <<<"$(wpctl get-volume "$SINK")"
+pct=$(awk "BEGIN{printf \"%.0f\", ${vol:-0} * 100}")
+
+if [[ "${muted:-}" == *"[MUTED]"* || "$pct" -eq 0 ]]; then
+  icon="audio-volume-muted"
+  label="Volume (muted)"
+elif (( pct <= 33 )); then
+  icon="audio-volume-low"
+  label="Volume"
+elif (( pct <= 66 )); then
+  icon="audio-volume-medium"
+  label="Volume"
+else
+  icon="audio-volume-high"
+  label="Volume"
+fi
+
+# 20-segment bar, each segment = 5%
+segments=20
+filled=$(awk "BEGIN{printf \"%.0f\", ${pct:-0} / 100 * $segments}")
+bar=$(awk "BEGIN{for(i=0;i<$filled;i++)printf \"█\"; for(;i<$segments;i++)printf \"░\"}")
+
+replaces_id=$(cat "$STATE" 2>/dev/null || echo 0)
+
+if out=$(gdbus call --session \
+      --dest org.freedesktop.Notifications \
+      --object-path /org/freedesktop/Notifications \
+      --method org.freedesktop.Notifications.Notify \
+      "volume" "$replaces_id" "$icon" "$label" "$bar $pct%" "[]" "{}" "$TIMEOUT_MS") \
+   && id=$(printf '%s' "$out" | sed -E 's/.*uint32 ([0-9]+).*/\1/') && [[ -n "$id" ]]; then
+  echo "$id" >"$STATE"
+else
+  echo "volume-notify: failed to send notification" >&2
+fi

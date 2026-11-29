@@ -1,0 +1,49 @@
+# mako — Catppuccin Mocha, matches rofi popups (tsmenu/calmenu/linkrouter)
+font=JetBrainsMono Nerd Font 10
+background-color=#1e1e2edd
+text-color=#cdd6f4ff
+border-color=#a979ecff
+progress-color=over #89b4faff
+border-size=2
+border-radius=12
+padding=10,14
+margin=10,20
+outer-margin=0
+width=340
+height=160
+anchor=top-right
+layer=overlay
+icons=1
+max-icon-size=32
+icon-location=left
+default-timeout=5000
+max-visible=5
+format=<b>%s</b>\n%b
+markup=1
+
+[urgency=low]
+border-color=#6c7086ff
+default-timeout=2500
+
+[urgency=critical]
+border-color=#f38ba8ff
+default-timeout=0
+
+# link-router: blue accent. Auto-routed links are sent with urgency=low;
+# uncomment to hide those and only keep toggle/picker notifications.
+[app-name=link-router]
+border-color=#89b4faff
+# [app-name=link-router urgency=low]
+# invisible=1
+
+# volume-notify OSD popups: brief, replace themselves on repeat presses.
+# Compact: single-line body (thin text bar), less padding.
+[app-name=volume]
+default-timeout=1500
+width=280
+height=80
+padding=6,10
+
+# makoctl mode -t do-not-disturb
+[mode=do-not-disturb]
+invisible=1

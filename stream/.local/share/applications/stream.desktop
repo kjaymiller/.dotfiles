@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Stream Toggle
+Comment=Start or stop the audio stream (butt: record + broadcast)
+Exec=/home/kjaymiller/.local/bin/stream toggle
+Icon=audio-input-microphone
+Terminal=false
+Categories=AudioVideo;Audio;
+Actions=start;stop;
+
+[Desktop Action start]
+Name=Start Stream
+Exec=/home/kjaymiller/.local/bin/stream on
+
+[Desktop Action stop]
+Name=Stop Stream
+Exec=/home/kjaymiller/.local/bin/stream off

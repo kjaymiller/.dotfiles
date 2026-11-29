@@ -4,8 +4,14 @@
 #   yellow   30-84%
 #   red      < 30%
 #   critical <= 5% (discharging only; blinks)
-BAT="macsmc-battery"
-DIR="/sys/class/power_supply/$BAT"
+# Auto-detect the first battery-capable power supply
+DIR=""
+for d in /sys/class/power_supply/*; do
+  [ "$(cat "$d/type" 2>/dev/null)" = "Battery" ] || continue
+  DIR="$d"
+  break
+done
+[ -n "$DIR" ] || exit 1
 
 capacity=$(cat "$DIR/capacity" 2>/dev/null) || exit 1
 status=$(cat "$DIR/status" 2>/dev/null || echo Unknown)

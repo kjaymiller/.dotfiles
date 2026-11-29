@@ -1,7 +1,7 @@
 * {
   border: none;
   border-radius: 0;
-  font-family: Roboto, Helvetica, Arial, sans-serif;
+  font-family: "JetBrainsMono Nerd Font", Roboto, Helvetica, Arial, sans-serif;
   font-size: 13px;
   min-height: 0;
 }
@@ -44,9 +44,32 @@ tooltip label {
 
 #mode,
 #custom-battery,
+#custom-stream,
 #cpu,
 #memory {
   padding: 0 10px;
+}
+
+#custom-stream {
+  margin: 5px;
+  border-radius: 10em;
+  background-color: rgba(122, 103, 109, 0.5); /* dim: stream stopped */
+  color: white;
+}
+
+#custom-stream.stream-live {
+  background-color: #f53c3c; /* red: butt is up */
+  color: white;
+}
+
+#custom-stream.stream-rec {
+  background-color: #f53c3c; /* red + blink: actively recording */
+  color: white;
+  animation-name: blink;
+  animation-duration: 1s;
+  animation-timing-function: steps(12);
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
 }
 
 #mode {

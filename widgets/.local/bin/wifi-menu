@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# wifi-menu: rofi menu for NetworkManager wifi networks.
+# Invoked by the waybar network#wifi module's on-click.
+
+set -euo pipefail
+
+theme="${XDG_CONFIG_HOME:-$HOME/.config}/rofi/launcher.rasi"
+[ -f "$theme" ] || theme=""
+rofi_cmd() {
+    if [ -n "$theme" ]; then
+        rofi -dmenu -i -theme "$theme" "$@"
+    else
+        rofi -dmenu -i "$@"
+    fi
+}
+
+# Current wifi connection, if any
+current=$(nmcli -t -f NAME,TYPE,DEVICE connection show --active \
+    | awk -F: '$2 == "802-11-wireless" {print $1; exit}')
+
+# Build menu entries: "signal  SSID  (security)" sorted by strength
+entries=$(nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY,DEVICE device wifi list 2>/dev/null \
+    | awk -F: -v cur="$current" '
+    $2 != "" {
+        sig = $3; ssid = $2; sec = $4;
+        bar = int(sig / 25); if (bar > 4) bar = 4; if (bar < 0) bar = 0;
+        # nerd font wifi strength icons: 1..4 bars, 󰤫 for none
+        split("󰤫 󰤥 󰤦 󰤧 󰤨", icon, " "); bars = icon[bar + 1]
+        mark = (ssid == cur) ? "✔ " : "   ";
+        lock = (sec == "" || sec == "--") ? "" : " 🔒";
+        printf "%03d|%s%s %s%s\n", sig, mark, bars, ssid, lock;
+    }' | sort -t'|' -k1,1nr -u | cut -d'|' -f2-)
+
+menu="󰤫 Disconnect${current:+ (from $current)}"
+[ -n "$entries" ] && menu="$menu"$'\n'"$entries"
+
+choice=$(printf '%s\n' "$menu" | rofi_cmd -p "󰤨 wifi" -dmenu -selected-row 1) || exit 0
+# strip signal icon, checkmark, and lock indicator to get the raw SSID
+# (parameter expansion instead of sed: survives non-UTF-8 locales)
+ssid="$choice"
+ssid="${ssid%" 🔒"}"
+shopt -s extglob
+ssid="${ssid##*([[:space:]])}"   # trim leading whitespace
+ssid="${ssid#"✔ "}"            # current-connection marker
+for icon in 󰤫 󰤥 󰤦 󰤧 󰤨; do ssid="${ssid#"$icon "}"; done
+shopt -u extglob
+
+# Refresh the scan so connect targets the current list
+nmcli device wifi rescan 2>/dev/null || true
+sleep 0.3
+
+if [ "$choice" = "󰤫 Disconnect${current:+ (from $current)}" ]; then
+    [ -n "$current" ] && nmcli connection down id "$current" >/dev/null 2>&1
+    notify-send -t 2000 "wifi" "disconnected from $current" 2>/dev/null &
+    exit 0
+fi
+
+[ -z "$ssid" ] && exit 0
+
+# Already connected to it? nothing to do
+[ "$ssid" = "$current" ] && exit 0
+
+# Check if the network is secured
+sec=$(nmcli -t -f SSID,SECURITY device wifi list 2>/dev/null \
+    | awk -F: -v s="$ssid" '$1 == s {print $2; exit}')
+
+if [ -n "$sec" ] && [ "$sec" != "--" ]; then
+    pass=$(rofi_cmd -p "󰢘 password for $ssid" -password -dmenu) || exit 0
+    [ -z "$pass" ] && exit 0
+    if ! nmcli device wifi connect "$ssid" password "$pass" >/dev/null 2>&1; then
+        notify-send -u critical -t 3000 "wifi" "failed to connect to $ssid" 2>/dev/null &
+        exit 1
+    fi
+else
+    nmcli device wifi connect "$ssid" >/dev/null 2>&1 || {
+        notify-send -u critical -t 3000 "wifi" "failed to connect to $ssid" 2>/dev/null &
+        exit 1
+    }
+fi
+
+notify-send -t 2000 "wifi" "connected to $ssid" 2>/dev/null &

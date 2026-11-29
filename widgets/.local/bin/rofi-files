@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# rofi script mode: browse/open files under $HOME.
+# Rofi filters the list as you type; Enter opens the selection with xdg-open.
+# Typing a path that matches nothing and hitting Enter opens it directly.
+
+case "${ROFI_RETV:-0}" in
+0)
+    echo -en "\0prompt\x1ffiles\n"
+    if command -v fd >/dev/null 2>&1; then
+        fd --hidden --follow --absolute-path \
+           --exclude .cache --exclude .git --exclude node_modules \
+           --exclude target --exclude .local/share/Trash \
+           . "$HOME" 2>/dev/null | head -n 4000
+    else
+        find "$HOME" \
+             \( -name .cache -o -name .git -o -name node_modules \
+                -o -name target -o -name Trash \) -prune -o -print \
+             2>/dev/null | head -n 4000
+    fi
+    ;;
+1 | 2)
+    # 1: selected a listed entry, 2: custom entry (typed path)
+    [ -e "$1" ] && coproc (setsid xdg-open "$1" >/dev/null 2>&1)
+    ;;
+esac

@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# link-router: default "browser" that routes links based on the app they came
+# from (niri focused window) and/or the URL. Falls back to a rofi picker.
+#
+#   config:  ~/.config/link-router/browsers   id|icon|label|command
+#            ~/.config/link-router/rules      source|url <glob> <browser-id|ask>
+#
+# In the picker: Enter = open once, Alt+Enter = open + remember for this app.
+
+set -uo pipefail
+
+notify() { notify-send "$@" >/dev/null 2>&1 || true; }
+
+url="${1:-}"
+[ -z "$url" ] && exit 0
+
+conf_dir="${XDG_CONFIG_HOME:-$HOME/.config}/link-router"
+browsers_file="$conf_dir/browsers"
+rules_file="$conf_dir/rules"
+theme="${XDG_CONFIG_HOME:-$HOME/.config}/rofi/linkrouter.rasi"
+
+# --- source app ---------------------------------------------------------------
+src=""
+if command -v niri >/dev/null 2>&1; then
+    src=$(niri msg --json focused-window 2>/dev/null | jq -r '.app_id // ""' 2>/dev/null)
+fi
+
+# --- browsers -----------------------------------------------------------------
+declare -a b_id=() b_icon=() b_label=() b_cmd=()
+while IFS='|' read -r id icon label cmd; do
+    [[ -z "$id" || "$id" == \#* ]] && continue
+    b_id+=("$id"); b_icon+=("$icon"); b_label+=("$label"); b_cmd+=("$cmd")
+done < "$browsers_file"
+
+esc() { local s="$1"; s="${s//&/&amp;}"; s="${s//</&lt;}"; s="${s//>/&gt;}"; printf '%s' "$s"; }
+
+display_url="$url"
+(( ${#display_url} > 70 )) && display_url="${display_url:0:67}…"
+
+# launch <browser-id> [why]   why = text shown in a low-urgency notification
+launch() {
+    local want="$1" why="${2:-}" i
+    for i in "${!b_id[@]}"; do
+        if [[ "${b_id[$i]}" == "$want" ]]; then
+            # shellcheck disable=SC2086  # command is intentionally word-split
+            setsid -f ${b_cmd[$i]} "$url" >/dev/null 2>&1
+            [[ -n "$why" ]] && notify -a link-router -u low -i "${b_icon[$i]}" \
+                "→ ${b_label[$i]}" "$(esc "$why")"$'\n'"$(esc "$display_url")"
+            exit 0
+        fi
+    done
+    notify -a link-router -u critical -i dialog-error "link-router" \
+        "Unknown browser '$(esc "$want")' — check $rules_file"
+    return 1
+}
+
+# --- rules (first match wins) ---------------------------------------------------
+shopt -s nocasematch
+if [ -f "$rules_file" ]; then
+    while read -r kind pattern target _; do
+        [[ -z "$kind" || "$kind" == \#* ]] && continue
+        match=0
+        case "$kind" in
+            source) [[ -n "$src" && "$src" == $pattern ]] && match=1 ;;
+            url)    [[ "$url" == $pattern ]] && match=1 ;;
+            default) target="$pattern"; match=1 ;;
+        esac
+        if (( match )); then
+            [[ "$target" == "ask" ]] && break
+            case "$kind" in
+                source)  why="from ${src}" ;;
+                url)     why="url matches ${pattern}" ;;
+                default) why="default${src:+ (from $src)}" ;;
+            esac
+            launch "$target" "$why" && exit 0
+            break
+        fi
+    done < "$rules_file"
+fi
+shopt -u nocasematch
+
+# --- rofi picker --------------------------------------------------------------
+mesg="<span color='#6c7086'>from</span> <b>$(esc "${src:-unknown}")</b>"$'\n'"<span color='#89b4fa'>$(esc "$display_url")</span>"
+
+choice=$(
+    {
+        for i in "${!b_id[@]}"; do
+            printf '%s\0icon\x1f%s\n' "${b_label[$i]}" "${b_icon[$i]}"
+        done
+        printf '%s\0icon\x1f%s\n' "Copy link" "edit-copy"
+    } | rofi -dmenu -i -show-icons -format i \
+        -p "open with" -mesg "$mesg" \
+        -kb-custom-1 "Alt+Return" \
+        -theme "$theme"
+)
+rc=$?
+
+[[ $rc -ne 0 && $rc -ne 10 ]] && exit 0   # cancelled
+[[ -z "$choice" ]] && exit 0
+
+if (( choice == ${#b_id[@]} )); then
+    printf '%s' "$url" | wl-copy
+    notify -a link-router -t 2000 -i edit-copy "Link copied" "$(esc "$display_url")"
+    exit 0
+fi
+
+picked="${b_id[$choice]}"
+
+# Alt+Enter: remember this choice for the source app
+if [[ $rc -eq 10 && -n "$src" ]]; then
+    printf 'source %s %s\n' "$src" "$picked" >> "$rules_file"
+    notify -a link-router -i "${b_icon[$choice]}" "Rule saved" \
+        "Links from <b>$(esc "$src")</b> → ${b_label[$choice]}"
+fi
+
+launch "$picked"

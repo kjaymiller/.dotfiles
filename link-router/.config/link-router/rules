@@ -1,0 +1,18 @@
+# link-router rules — first match wins. Globs, case-insensitive.
+#
+#   source <app_id-glob> <browser-id|ask>   match the app the link came from
+#   url    <url-glob>    <browser-id|ask>   match the link itself
+#   default <browser-id|ask>                catch-all (omit to always get the picker)
+#
+# Find app ids with: niri msg windows
+# Alt+Enter in the picker appends a "source" rule here automatically.
+
+url     *://discord.gg/*            discord
+url     *://discord.com/channels/*  discord
+url     *://discord.com/invite/*    discord
+url     *://discord.com/users/*     discord
+url     *://meet.google.com/*   chrome
+url     *://*.zoom.us/*         zen
+source  com.slack.Slack         chrome
+source  com.discordapp.Discord  zen
+default zen

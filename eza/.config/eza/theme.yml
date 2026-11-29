@@ -1,0 +1,41 @@
+# eza theme — matches the niri config's monochromatic purple (hue 265):
+#   active   hsl(265 75% 70%) → #a979ec  (directories: the "focused" entries)
+#   urgent   hsl(265 90% 55%) → #7b25f4  (executables/symlinks: vivid accents)
+#   inactive hsl(265 25% 35%) → #564370  (ordinary files: dim, like unfocused windows)
+
+filekinds:
+  normal:
+    foreground: "#564370"
+  directory:
+    foreground: "#a979ec"
+    is_bold: true
+  symlink:
+    foreground: "#7b25f4"
+  executable:
+    foreground: "#7b25f4"
+
+perms:
+  user_read:
+    foreground: "#a979ec"
+    is_bold: true
+  user_write:
+    foreground: "#7b25f4"
+    is_bold: true
+  user_execute_file:
+    foreground: "#7b25f4"
+    is_bold: true
+  user_execute_other:
+    foreground: "#7b25f4"
+    is_bold: true
+  group_read:
+    foreground: "#a979ec"
+  group_write:
+    foreground: "#7b25f4"
+  group_execute:
+    foreground: "#7b25f4"
+  other_read:
+    foreground: "#a979ec"
+  other_write:
+    foreground: "#7b25f4"
+  other_execute:
+    foreground: "#7b25f4"

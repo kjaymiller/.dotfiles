@@ -4,3 +4,6 @@
 # codes and *.ext globs clobber the plum theme. Unset it so theme.yml is
 # the single source of truth (ls is aliased to eza anyway).
 unset LS_COLORS
+
+# Two spaces between icon and filename instead of one (eza default is 1).
+export EZA_ICON_SPACING=2

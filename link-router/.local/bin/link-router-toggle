@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Toggle link-router as the default browser. Remembers the previous default
+# so turning it off restores whatever was there before.
+#
+#   link-router-toggle          toggle
+#   link-router-toggle on|off   force
+#   link-router-toggle status   print on/off
+
+set -uo pipefail
+
+router="link-router.desktop"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/link-router"
+prev_file="$state_dir/previous-browser"
+id_file="$state_dir/notify-id"
+fallback="org.mozilla.firefox.desktop"
+
+# Notifications replace the previous toggle notification instead of stacking.
+notify() {
+    mkdir -p "$state_dir"
+    local id args=()
+    id=$(cat "$id_file" 2>/dev/null) && [[ -n "$id" ]] && args=(-r "$id")
+    id=$(notify-send -p "${args[@]}" -a link-router -t 2000 "$@" 2>/dev/null) \
+        && printf '%s\n' "$id" > "$id_file"
+    return 0
+}
+
+# Print "Name|Icon" from a .desktop file id
+desktop_info() {
+    local f d name icon dirs
+    IFS=: read -ra dirs <<< "${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+    for d in "${dirs[@]}"; do
+        f="$d/applications/$1"
+        [[ -f "$f" ]] || continue
+        name=$(grep -m1 '^Name=' "$f" | cut -d= -f2-)
+        icon=$(grep -m1 '^Icon=' "$f" | cut -d= -f2-)
+        printf '%s|%s\n' "${name:-${1%.desktop}}" "${icon:-web-browser}"
+        return
+    done
+    printf '%s|web-browser\n' "${1%.desktop}"
+}
+
+current=$(xdg-settings get default-web-browser 2>/dev/null)
+
+turn_on() {
+    mkdir -p "$state_dir"
+    [[ -n "$current" && "$current" != "$router" ]] && printf '%s\n' "$current" > "$prev_file"
+    xdg-settings set default-web-browser "$router"
+    notify -i web-browser "Link router: ON" "Links are routed by source app"
+}
+
+turn_off() {
+    local prev="$fallback"
+    [[ -s "$prev_file" ]] && prev=$(<"$prev_file")
+    xdg-settings set default-web-browser "$prev"
+    local info; info=$(desktop_info "$prev")
+    notify -u low -i "${info#*|}" "Link router: OFF" "Links open in ${info%%|*}"
+}
+
+case "${1:-toggle}" in
+    on)     turn_on ;;
+    off)    turn_off ;;
+    status) [[ "$current" == "$router" ]] && echo on || echo off ;;
+    toggle) if [[ "$current" == "$router" ]]; then turn_off; else turn_on; fi ;;
+    *)      echo "usage: ${0##*/} [toggle|on|off|status]" >&2; exit 2 ;;
+esac

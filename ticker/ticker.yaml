@@ -1,0 +1,13 @@
+show-summary: true
+show-tags: true
+show-fundamentals: true
+show-separator: true
+show-positions: true
+interval: 5
+currency: USD
+currency-summary-only: false
+watchlist:
+  - AAPL
+  - AMZN
+  - NFLX
+  - NVDA

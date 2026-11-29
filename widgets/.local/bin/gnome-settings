@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# GNOME Settings (gnome-control-center) refuses to run outside GNOME/Unity.
+# niri sets XDG_CURRENT_DESKTOP=niri, so lie to it. Works fine under niri.
+# Usage: gnome-settings [panel]   e.g. gnome-settings online-accounts
+exec env XDG_CURRENT_DESKTOP=gnome gnome-control-center "$@"

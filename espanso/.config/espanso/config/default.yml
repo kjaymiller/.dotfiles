@@ -1,0 +1,14 @@
+# espanso main configuration
+# Docs: https://espanso.org/docs/configuration/options/
+
+# Restart espanso after editing config files
+# toggle with: espanso restart
+
+# Keep the menu icon visible
+# show_icon: true
+
+# Prevent espanso from triggering inside some apps by default (matches espanso defaults)
+backend: Clipboard
+search_shortcut: ALT+SPACE
+post_form_delay: 100
+post_search_delay: 50

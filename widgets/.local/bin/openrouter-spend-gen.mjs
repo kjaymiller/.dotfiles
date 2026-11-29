@@ -14,6 +14,7 @@ import { join } from "node:path";
 
 const ACTIVITY_URL = "https://openrouter.ai/api/v1/activity";
 const CREDITS_URL = "https://openrouter.ai/api/v1/credits";
+const RADIUS_BASE_URL = "https://radius.pi.dev/v1";
 const DASHBOARD_URL = "https://openrouter.ai/activity";
 const KEYS_URL = "https://openrouter.ai/settings/keys";
 const HTML_PATH = join(homedir(), ".cache", "openrouter-spend.html");
@@ -49,6 +50,7 @@ async function fetchSpend() {
     monthLabel, monthStart, today,
     byModel: [], monthlyTotal: 0, hasPerModel: false, perModelError: undefined,
     lifetimeUsage: 0, lifetimeCredits: 0, creditsError: undefined,
+    radius: await fetchRadiusBalance(),
     generatedAt: new Date().toISOString(),
   };
 
@@ -94,6 +96,42 @@ async function fetchSpend() {
   return data;
 }
 
+/**
+ * Remaining Radius credit balance. Uses the OAuth access token pi stores in
+ * ~/.pi/agent/auth.json (re-auth with `pi` if it has expired).
+ */
+async function fetchRadiusBalance() {
+  let token;
+  try {
+    token = JSON.parse(await readFile(join(homedir(), ".pi", "agent", "auth.json"), "utf8"))?.radius?.access;
+  } catch {
+    /* no auth file */
+  }
+  if (!token) return { error: "No Radius token in ~/.pi/agent/auth.json" };
+
+  const get = async (url) => {
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+    return body;
+  };
+
+  try {
+    const orgs = await get(`${RADIUS_BASE_URL}/organizations`);
+    const org = orgs?.organizations?.find((o) => o.selected) ?? orgs?.organizations?.[0];
+    if (!org?.id) throw new Error("No Radius organization found");
+    const body = await get(`${RADIUS_BASE_URL}/organizations/${org.id}/billing/balance`);
+    return {
+      available: body?.balance?.available ?? 0,
+      creditBalance: body?.balance?.credit_balance ?? 0,
+      reserved: body?.balance?.reserved ?? 0,
+      currency: body?.currency ?? "USD",
+    };
+  } catch (e) {
+    return { error: String(e?.message ?? e) };
+  }
+}
+
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const money = (n) => (n >= 100 ? `$${n.toFixed(2)}` : `$${n.toFixed(4)}`);
 
@@ -132,6 +170,12 @@ function renderHtml(d) {
   <p class="small">Create one at <a href="${KEYS_URL}">openrouter.ai/settings/keys</a>, then:<br>
   <code>export OPENROUTER_MANAGEMENT_KEY=sk-or-v1-…</code></p>
 </div>`;
+
+  const radiusSection = d.radius && !d.radius.error
+    ? `<div class="legend"><span>Radius available</span><span>${money(d.radius.available)}${d.radius.reserved > 0 ? ` (${money(d.radius.reserved)} reserved)` : ""}</span></div>`
+    : d.radius?.error
+      ? `<div class="err">Radius: ${esc(d.radius.error)}</div>`
+      : "";
 
   return `<!doctype html>
 <html>
@@ -209,6 +253,12 @@ function renderHtml(d) {
     </div>
     ${d.creditsError ? `<div class="err">${esc(d.creditsError)}</div>` : ""}
   </section>
+
+  ${radiusSection ? `
+  <section>
+    <h2>Radius balance</h2>
+    ${radiusSection}
+  </section>` : ""}
 
   <div class="actions">
     <a class="btn primary" href="${DASHBOARD_URL}">Open OpenRouter Activity ↗</a>

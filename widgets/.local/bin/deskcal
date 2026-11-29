@@ -8,6 +8,12 @@ import GtkLayerShell from "gi://GtkLayerShell?version=0.1";
 import Cairo from "gi://cairo";
 
 const CACHE = GLib.get_home_dir() + "/.cache/deskcal.markup";
+const AGENDA_CACHE = GLib.get_home_dir() + "/.cache/deskcal-agenda.markup";
+const SPEND_JSON = GLib.get_home_dir() + "/.cache/openrouter-spend.json";
+const AGENDA_GAP = 8;      // gap between the spend widget and the agenda panel
+const SPEND_TOP = 34;      // spend widget's top margin (keep in sync with openrouter-spend-widget.py)
+const LINE_PX = 15;        // approx rendered line height at 10px monospace
+const CHROME_PX = 24;      // panel padding + border, both sides
 const DAEMON = ["/usr/bin/python3", "/home/kjaymiller/.local/bin/deskcal-daemon.py"];
 const REFRESH_MS = 5000;
 
@@ -29,7 +35,7 @@ window { background-color: rgba(0,0,0,0); }
   border-radius: 12px;
   padding: 10px 14px;
 }
-label { font-family: "JetBrainsMono Nerd Font"; font-size: 10px; }
+label { font-family: "JetBrainsMono Nerd Font"; font-size: 10px; color: #cdd6f4; }
 `);
 const screen = Gdk.Screen.get_default();
 Gtk.StyleContext.add_provider_for_screen(
@@ -46,6 +52,7 @@ GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.RIGHT, true);
 GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, 34);
 GtkLayerShell.set_margin(win, GtkLayerShell.Edge.RIGHT, 16);
 GtkLayerShell.set_namespace(win, "deskcal");
+GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, agendaTop());
 
 // transparent window so the panel's rounded corners show cleanly
 const visual = screen.get_rgba_visual();
@@ -54,18 +61,63 @@ if (visual) {
   win.set_app_paintable(true);
 }
 
+// agenda goes in the same panel, under the month grid
+const agendaLabel = new Gtk.Label({ xalign: 0, yalign: 0 });
+box.pack_start(agendaLabel, false, false, 0);
+
 let lastText = null;
+let lastAgenda = null;
+let lastTop = -1;
+
+// top of the panel: below the running spend widget (its height is derived
+// from the same JSON it renders), or the top slot if it's off
+function agendaTop() {
+  try {
+    const [ok, , , status] = GLib.spawn_command_line_sync(
+      "pgrep -f 'python3 .*/openrouter-spend-widget\\.py$'"
+    );
+    if (!ok || status !== 0) return 34; // spend widget not running — take the top slot
+    const [, file] = GLib.file_get_contents(SPEND_JSON);
+    const data = JSON.parse(new TextDecoder().decode(file));
+    let lines = 2 + 1; // header + blank
+    if (data.hasPerModel) {
+      const rows = (data.byModel || []).length;
+      lines += rows === 0 ? 1 : Math.min(rows, 5);
+    } else {
+      lines += 3; // management-key explainer
+    }
+    lines += 2; // TOTAL + Used/Remain
+    const r = data.radius || {};
+    if (r.error || "available" in r) lines += 1;
+    lines += 1; // updated stamp
+    return SPEND_TOP + lines * LINE_PX + CHROME_PX + AGENDA_GAP;
+  } catch (e) {
+    return SPEND_TOP + 12 * LINE_PX + CHROME_PX + AGENDA_GAP; // spend data missing — worst-case height
+  }
+}
+
+function setText(win, label, text, last) {
+  if (text !== last) label.set_markup(text);
+  return text;
+}
 
 function update() {
   try {
     const [, file] = GLib.file_get_contents(CACHE);
-    const text = new TextDecoder().decode(file);
-    if (text !== lastText) {
-      lastText = text;
-      label.set_markup(text);
-    }
+    lastText = setText(win, label, new TextDecoder().decode(file).replace(/\n+$/, ""), lastText);
   } catch (e) {
     label.set_markup('<span foreground="#6c7086">loading calendar…</span>');
+  }
+  try {
+    const [, file] = GLib.file_get_contents(AGENDA_CACHE);
+    lastAgenda = setText(null, agendaLabel, new TextDecoder().decode(file).replace(/\n+$/, ""), lastAgenda);
+  } catch (e) {
+    agendaLabel.set_markup('<span foreground="#6c7086">loading agenda…</span>');
+  }
+  const top = agendaTop();
+  if (top !== lastTop) {
+    lastTop = top;
+    GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, top);
   }
   return true; // keep the timer running
 }

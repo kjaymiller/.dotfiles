@@ -1,0 +1,8 @@
+# id|icon|label|command   (URL is appended to the command)
+# Order here is the order shown in the rofi picker.
+zen|app.zen_browser.zen|Zen|flatpak run app.zen_browser.zen
+firefox|org.mozilla.firefox|Firefox|firefox
+chrome|com.google.Chrome|Chrome|flatpak run com.google.Chrome
+discord|com.discordapp.Discord|Discord|open-in-discord
+# Profiles work too, e.g.:
+# zen-work|app.zen_browser.zen|Zen (work)|flatpak run app.zen_browser.zen -P "Default Profile"

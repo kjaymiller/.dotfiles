@@ -1,0 +1,4 @@
+# Per-output wallpaper settings
+# Replace "default" with an output name (e.g. "DP-1", "HDMI-A-1") to configure displays individually.
+[default]
+path = "~/wallpapers/wallhaven-kwxyk7_3840x2160.png"

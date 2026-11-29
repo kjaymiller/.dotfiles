@@ -2,7 +2,9 @@
 """Print the current month (grid + agenda) as Pango markup for the deskcal widget."""
 import calendar
 import datetime
+import html
 import sys
+import time
 
 import gi
 
@@ -12,8 +14,9 @@ from gi.repository import ECal, EDataServer, ICalGLib
 TODAY = datetime.date.today()
 NBSP = "\u00a0"
 PURPLE = "#a979ec"
-DIM = "#6c7086"
+DIM = "#bac2de"
 FG = "#cdd6f4"
+MAX_EVENTS = 10  # cap the upcoming-events list; the rest is summarized as "+N more"
 
 
 def epoch(tt, tzid):
@@ -56,7 +59,10 @@ def render_with_summaries():
 
     reg = EDataServer.SourceRegistry.new_sync(None)
     start = datetime.datetime(TODAY.year, TODAY.month, 1)
-    end = datetime.datetime(TODAY.year + (TODAY.month == 12), TODAY.month % 12 + 1, 1)
+    # query through the end of next month so the agenda has upcoming events
+    end_month = TODAY.month + 2
+    end_year = TODAY.year + (end_month - 1) // 12
+    end = datetime.datetime(end_year, (end_month - 1) % 12 + 1, 1)
     sexp = (
         f'(occur-in-time-range? (make-time "{start:%Y%m%dT%H%M%S}")'
         f' (make-time "{end:%Y%m%dT%H%M%S}"))'
@@ -74,7 +80,7 @@ def render_with_summaries():
             st = comp.get_dtstart()
             start_e = epoch(st, st.get_tzid())
             d = datetime.datetime.fromtimestamp(start_e).date()
-            evs.setdefault(d, []).append((start_e, comp.get_summary() or "(untitled)"))
+            evs.setdefault(d, []).append((start_e, html.escape(comp.get_summary() or "(untitled)")))
     for v in evs.values():
         v.sort()
 
@@ -86,25 +92,54 @@ def render_with_summaries():
         if date == TODAY:
             return f'<span weight="bold" foreground="{PURPLE}">{s}</span>'
         if date in evs:
-            return f'<span underline="low">{s}</span>'
-        return s
+            return f'<span foreground="{FG}" underline="low">{s}</span>'
+        return f'<span foreground="{FG}">{s}</span>'
 
     lines = [f'<span foreground="{FG}" weight="bold">{TODAY:%B %Y}</span>']
     lines.append(f'<span foreground="{DIM}">' + NBSP.join(f"{n:>2}" for n in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]) + "</span>")
     for week in calendar.Calendar(firstweekday=0).monthdayscalendar(TODAY.year, TODAY.month):
         lines.append(NBSP.join(day(d) for d in week))
 
-    for date in sorted(evs):
+    # upcoming events only: future days, plus today's events that haven't started yet
+    now = time.time()
+    upcoming = {}
+    for d, lst in evs.items():
+        if d > TODAY:
+            upcoming[d] = lst
+        elif d == TODAY:
+            upcoming[d] = [(e, s) for e, s in lst if e >= now]
+
+    agenda = [f'<span foreground="{DIM}">upcoming</span>']
+    total = sum(len(v) for v in upcoming.values())
+    shown = 0
+    for date in sorted(upcoming):
+        if shown >= MAX_EVENTS:
+            break
         when = "Today" if date == TODAY else date.strftime("%a %d")
-        for start_e, summary in evs[date]:
+        if date != TODAY and date.month != TODAY.month:
+            when = date.strftime("%a %b %d")  # disambiguate next-month dates
+        agenda.append(f'<span foreground="{PURPLE}" weight="bold">{when}</span>')
+        for start_e, summary in upcoming[date]:
+            if shown >= MAX_EVENTS:
+                break
             t = datetime.datetime.fromtimestamp(start_e).strftime("%H:%M")
-            lines.append(f"{when}{NBSP}·{NBSP}{t}{NBSP}{NBSP}{summary}")
+            agenda.append(f"{NBSP * 2}{t}{NBSP}{NBSP}{summary}")
+            shown += 1
+    if total > shown:
+        agenda.append(f'<span foreground="{DIM}">+{total - shown} more…</span>')
+    elif total == 0:
+        agenda.append(f'<span foreground="{DIM}">no upcoming events</span>')
 
     def vis(s):
         return len(re.sub(r"<[^>]*>", "", s))
 
-    width = max(vis(l) for l in lines)
-    return [(NBSP * (width - vis(l))) + l for l in lines]
+    # pad both blocks to a common width so the grid and agenda share a right edge
+    width = max(vis(l) for l in lines + agenda)
+
+    def pad(ls):
+        return [(NBSP * (width - vis(l))) + l for l in ls]
+
+    return pad(lines), pad(agenda)
 
 
 if __name__ == "__main__":

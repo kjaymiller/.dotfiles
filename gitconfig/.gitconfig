@@ -1,3 +1,10 @@
 [user]
 	email = kjaymiller@gmail.com
 	name = Jay Miller
+	signingkey = /home/kjaymiller/.ssh/id_ed25519.pub
+[gpg]
+	format = ssh
+[commit]
+	gpgsign = true
+[gpg "ssh"]
+	allowedSignersFile = /home/kjaymiller/.ssh/allowed_signers

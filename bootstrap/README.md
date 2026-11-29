@@ -20,3 +20,29 @@ Verify:
 ```bash
 fc-list | grep -i nerd
 ```
+
+## Terra Repo
+
+One-time setup that adds the [Terra repo](https://terra.fyralabs.com) (Fedora). Needed for packages not in Fedora's repos — e.g. `espanso-wayland`.
+
+```bash
+./bootstrap/install-terra-repo.sh   # prompts for sudo; no-op if Terra is already configured
+```
+
+## espanso
+
+Idempotent espanso setup for Fedora/Wayland. Covers everything that isn't the symlink itself:
+
+1. Terra repo check (espanso-wayland isn't in Fedora's repos)
+2. `dnf install espanso-wayland` (skipped if already present)
+3. Wayland capability for text injection under niri
+4. systemd user service registration + start
+
+```bash
+mise run espanso           # or:
+./bootstrap/espanso.sh
+```
+
+## dnf packages (via mise)
+
+System packages are declared in `mise/.config/mise/config.toml` under `[bootstrap.packages]` (dnf packages for the niri desktop, build deps for wpaperd, audio/streaming tools, etc.). Run `mise run bootstrap` to install them.

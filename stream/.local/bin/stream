@@ -1,0 +1,315 @@
+#!/usr/bin/env bash
+# Multitrack call recorder + optional Icecast broadcast (via butt).
+#
+#   stream                 toggle everything
+#   stream on|off          start / stop everything
+#   stream status          what's running, and which tracks
+#   stream rec             toggle recording only (routing + broadcast stay up)
+#   stream split           close the current session, start a new one
+#   stream apps            list apps playing audio now (to pick APP_MATCH)
+#   stream route on|off    routing only
+#
+# Each session is a folder:  $RECORD_DIR/YYYY-MM-DD_HHMMSS/
+#     mic.mp3        your processed mic (EasyEffects)
+#     zoom.mp3       just the matched app's audio (stream.conf: APP_MATCH)
+#     master.mp3    the combined mix (what the broadcast carries)
+# All three are written by pw-record processes started together.
+#
+# butt is only used for the broadcast, and only when a server is configured.
+
+set -uo pipefail
+
+# ----------------------------------------------------------------- config ---
+APP_MATCH="zoom"; APP_LABEL="zoom"; RECORD_DIR="$HOME/Recordings"
+FORMAT="flac"; MIX_LATENCY_MS=20
+# shellcheck disable=SC1090
+[[ -f "$HOME/.config/stream/stream.conf" ]] && source "$HOME/.config/stream/stream.conf"
+
+rt="${XDG_RUNTIME_DIR:-/tmp}/stream"
+session_file="$rt/session"
+watch_pid="$rt/watcher.pid"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/stream"
+mkdir -p "$rt" "$state_dir"
+
+notify() {
+    local id args=()
+    id=$(cat "$state_dir/notify-id" 2>/dev/null) && [[ -n "$id" ]] && args=(-r "$id")
+    id=$(notify-send -p "${args[@]}" -a stream -t 4000 "$@" 2>/dev/null) \
+        && printf '%s\n' "$id" > "$state_dir/notify-id"
+    return 0
+}
+poke_waybar() { pkill -RTMIN+8 -x waybar 2>/dev/null; return 0; }
+alive() { [[ -n "${1:-}" ]] && kill -0 "$1" 2>/dev/null; }
+
+# ---------------------------------------------------------------- session ---
+# $session_file holds key=value lines: dir=, start=, pid_<track>=
+sget() { [[ -f "$session_file" ]] && awk -F= -v k="$1" '$1 == k {sub(/^[^=]*=/, ""); print; exit}' "$session_file"; }
+recording() {
+    [[ -f "$session_file" ]] || return 1
+    local p; for p in $(awk -F= '/^pid_/ {print $2}' "$session_file"); do alive "$p" && return 0; done
+    return 1
+}
+butt_running() { pgrep -fx butt >/dev/null 2>&1; }
+running() { recording || butt_running; }
+server_configured() { awk -F' = ' '/^num_of_srv/ { exit !($2+0 > 0) }' ~/.buttrc 2>/dev/null; }
+
+# ---------------------------------------------------------------- routing ---
+#   app ──> [stream_app] ──monitor──┬──> speakers (you hear it)     app track
+#                                   └──┐
+#   mic (EasyEffects) ─────────────────┴──> [stream_mix] ──monitor──> master
+# Only the matched app enters stream_app, so other audio (music, browser)
+# never reaches the recording. Nothing from the mix goes back to the
+# speakers, so there is no feedback loop.
+
+modules() { pactl list short modules 2>/dev/null; }
+has_module() { modules | grep -q "$1"; }
+
+mic_source() {
+    if pactl list short sources | grep -q easyeffects_source; then echo easyeffects_source
+    else pactl get-default-source; fi
+}
+
+load_null() { # name description
+    has_module "sink_name=$1" ||
+        pactl load-module module-null-sink "sink_name=$1" "sink_properties=device.description=$2" >/dev/null
+}
+load_loop() { # source sink
+    has_module "source=$1 sink=$2" ||
+        pactl load-module module-loopback "source=$1" "sink=$2" "latency_msec=$MIX_LATENCY_MS" >/dev/null
+}
+
+route_on() {
+    local out; out=$(pactl get-default-sink)
+    load_null stream_app Stream_App
+    load_null stream_mix Stream_Mix
+    load_loop "$(mic_source)" stream_mix
+    load_loop stream_app.monitor stream_mix
+    load_loop stream_app.monitor "$out"          # so you can hear the app
+    route_apps >/dev/null
+    start_watcher
+    local idx
+    idx=$(pactl list short sources | awk -F'\t' '$2 == "stream_mix.monitor" {print $1}')
+    [[ -n "$idx" ]] && sed -i "s/^device = .*/device = $idx/" ~/.buttrc
+    return 0
+}
+
+route_off() {
+    stop_watcher
+    restore_apps
+    modules | grep module-loopback | grep -E "stream_(mix|app)" | cut -f1 | xargs -r -n1 pactl unload-module 2>/dev/null
+    modules | grep module-null-sink | grep -E "sink_name=stream_(mix|app)" | cut -f1 | xargs -r -n1 pactl unload-module 2>/dev/null
+    return 0
+}
+
+# Streams matching APP_MATCH (name / binary / flatpak id), as TSV:
+#   <node.name> <pinned target sink or "-"> <sink-input index> <current sink index>
+matched_streams() {
+    pactl -f json list sink-inputs 2>/dev/null | jq -r --arg re "$APP_MATCH" '
+        .[] | select(([.properties["application.name"], .properties["application.process.binary"],
+                       .properties["pipewire.access.portal.app_id"]] | map(. // "") | join(" ")) | test($re; "i"))
+            | [(.properties["node.name"] // .properties["application.name"]),
+               (.properties["target.object"] // "-"), .index, .sink] | @tsv' 2>/dev/null
+}
+
+# `pw-link -l` lists "<port>" then indented "|-> <peer>" lines. Print the peers of $1.
+port_peers() {
+    pw-link -l 2>/dev/null | awk -v p="$1" '
+        $0 == p {f=1; next}
+        f && /^ *\|->/ {sub(/^ *\|-> /, ""); print; next}
+        {f=0}'
+}
+# Output ports (not monitors) of a node, as the channel suffix: FL FR / MONO
+node_channels() { pw-link -o 2>/dev/null | awk -F: -v n="$1" '$1 == n && $2 ~ /^output_/ {sub(/^output_/, "", $2); print $2}'; }
+
+# Point every output of node $1 at sink $2 (replacing whatever it feeds now).
+relink_node() {
+    local node=$1 sink=$2 ch peer dest
+    for ch in $(node_channels "$node"); do
+        while read -r peer; do [[ -n "$peer" ]] && pw-link -d "$node:output_$ch" "$peer" 2>/dev/null; done \
+            < <(port_peers "$node:output_$ch")
+        case "$ch" in
+        MONO) pw-link "$node:output_$ch" "$sink:playback_FL" 2>/dev/null; pw-link "$node:output_$ch" "$sink:playback_FR" 2>/dev/null ;;
+        *)    pw-link "$node:output_$ch" "$sink:playback_$ch" 2>/dev/null ;;
+        esac
+    done
+}
+
+# Pull matching apps into stream_app. First choice is a normal move; apps
+# like Zoom are "pinned" (target.object + node.dont-reconnect) and refuse
+# that, so their ports are re-linked at the PipeWire graph level instead.
+route_apps() {
+    pactl list short sinks | grep -q $'\tstream_app\t' || return 0
+    local node target idx sink
+    while IFS=$'\t' read -r node target idx sink; do
+        [[ -n "$node" ]] || continue
+        port_peers "$node:output_$(node_channels "$node" | head -n1)" | grep -q '^stream_app:' && continue
+        if ! pactl move-sink-input "$idx" stream_app 2>/dev/null; then
+            relink_node "$node" stream_app
+        fi
+        echo moved
+    done < <(matched_streams)
+}
+
+# Undo route_apps before stream_app disappears. A pinned stream never
+# reconnects by itself, so without this Zoom would go silent on `stream off`.
+restore_apps() {
+    local node target idx sink dest
+    dest=$(pactl get-default-sink)
+    while IFS=$'\t' read -r node target idx sink; do
+        [[ -n "$node" ]] || continue
+        port_peers "$node:output_$(node_channels "$node" | head -n1)" | grep -q '^stream_app:' || continue
+        [[ "$target" != "-" ]] && dest=$target
+        relink_node "$node" "$dest"
+    done < <(matched_streams)
+}
+
+# Apps usually start playing after routing is up (Zoom only opens its audio
+# stream when you join a call), so watch for new streams and catch them.
+start_watcher() {
+    alive "$(cat "$watch_pid" 2>/dev/null)" && return 0
+    setsid "$0" _watch >/dev/null 2>&1 </dev/null &
+    echo $! > "$watch_pid"
+}
+stop_watcher() {
+    local p; p=$(cat "$watch_pid" 2>/dev/null)
+    [[ -n "$p" ]] && pkill -P "$p" 2>/dev/null; [[ -n "$p" ]] && kill "$p" 2>/dev/null
+    rm -f "$watch_pid"; return 0
+}
+watch_loop() {
+    stdbuf -oL pactl subscribe | while read -r line; do
+        case "$line" in *"'new' on sink-input"*|*"'change' on sink-input"*)
+            sleep 0.3; route_apps >/dev/null ;;
+        esac
+    done
+}
+
+# -------------------------------------------------------------- recording ---
+start_rec() {
+    recording && return 0
+    local dir pid
+    dir="$RECORD_DIR/$(date +%F_%H%M%S)"
+    mkdir -p "$dir"
+    {
+        echo "dir=$dir"
+        echo "start=$(date +%s)"
+    } > "$session_file"
+
+    # pw-record: --target <node>; capture.sink=true records a sink's monitor
+    spawn_rec() { # track target is_sink
+        local props='{}'; [[ "$3" == 1 ]] && props='{ stream.capture.sink=true }'
+        setsid pw-record --target "$2" -P "$props" "$dir/$1.$FORMAT" >/dev/null 2>&1 </dev/null &
+        echo "pid_$1=$!" >> "$session_file"
+    }
+    spawn_rec mic "$(mic_source)" 0
+    spawn_rec "$APP_LABEL" stream_app 1
+    spawn_rec master stream_mix 1
+    sleep 0.7
+    recording || { rm -f "$session_file"; return 1; }
+    poke_waybar
+}
+
+stop_rec() {
+    [[ -f "$session_file" ]] || return 0
+    local p
+    for p in $(awk -F= '/^pid_/ {print $2}' "$session_file"); do alive "$p" && kill -INT "$p" 2>/dev/null; done
+    for _ in 1 2 3 4 5 6 7 8 9 10; do recording || break; sleep 0.3; done
+    for p in $(awk -F= '/^pid_/ {print $2}' "$session_file"); do alive "$p" && kill -KILL "$p" 2>/dev/null; done
+    sget dir > "$state_dir/last-session"
+    rm -f "$session_file"
+    poke_waybar
+}
+
+# Human summary of a session folder: "mic 1.2M, zoom 800K, master 1.4M"
+track_sizes() {
+    local f out=()
+    for f in "$1"/*."$FORMAT"; do [[ -f "$f" ]] && out+=("$(basename "$f" ".$FORMAT") $(du -h "$f" | cut -f1)"); done
+    local IFS=,; echo "${out[*]}"
+}
+
+# ----------------------------------------------------------------- butt -----
+butt_start() {
+    butt_running || { setsid butt >/dev/null 2>&1 </dev/null & sleep 1.5; }
+    timeout 5 butt -s >/dev/null 2>&1
+}
+butt_stop() {
+    butt_running || return 0
+    timeout 5 butt -d >/dev/null 2>&1; timeout 5 butt -q >/dev/null 2>&1
+    for _ in 1 2 3 4 5 6; do butt_running || return 0; sleep 0.5; done
+    pkill -fx butt
+}
+
+# ----------------------------------------------------------------- actions --
+start() {
+    if running; then notify "Already running"; return 0; fi
+    route_on
+    if ! start_rec; then
+        route_off; poke_waybar
+        notify -u critical "Recording failed to start" "pw-record exited — is PipeWire up?"
+        return 1
+    fi
+    local msg dir; dir=$(sget dir)
+    msg="Recording 3 tracks → ${dir/#$HOME/~}"$'\n'"mic · $APP_LABEL · master"
+    if pactl -f json list sink-inputs 2>/dev/null | jq -e --argjson a "$(pactl list short sinks | awk -F'\t' '$2=="stream_app"{print $1}')" 'any(.[]; .sink == $a)' >/dev/null 2>&1; then
+        msg+=$'\n'"$APP_LABEL: audio attached"
+    else
+        msg+=$'\n'"$APP_LABEL: not playing yet — will attach when it starts"
+    fi
+    if server_configured; then
+        butt_start
+        msg+=$'\n'"Broadcast: started"
+    fi
+    poke_waybar
+    notify "Stream started" "$msg"
+}
+
+stop() {
+    local dir; dir=$(sget dir)
+    stop_rec
+    butt_stop
+    route_off
+    poke_waybar
+    if [[ -n "$dir" ]]; then notify "Stream stopped" "${dir/#$HOME/~}"$'\n'"$(track_sizes "$dir")"
+    else notify "Stream stopped"; fi
+}
+
+status() {
+    if recording; then
+        local dir start; dir=$(sget dir); start=$(sget start)
+        printf 'recording  %s\n' "$(date -u -d @$(( $(date +%s) - start )) +%T)"
+        printf '  dir     %s\n  tracks  %s\n' "$dir" "$(track_sizes "$dir")"
+    else
+        echo "not recording"
+    fi
+    butt_running && echo "broadcast  butt running" || echo "broadcast  off"
+    modules | grep -q "sink_name=stream_mix" && echo "routing    up" || echo "routing    down"
+}
+
+case "${1:-toggle}" in
+on|start)  start ;;
+off|stop)  stop ;;
+toggle)    if running; then stop; else start; fi ;;
+status)    status ;;
+rec)
+    if recording; then
+        d=$(sget dir); stop_rec; notify "Recording stopped" "$(track_sizes "$d")"
+    else
+        pactl list short sinks | grep -q stream_mix || route_on
+        start_rec && notify "Recording" "$(sget dir)" || notify -u critical "Recording failed to start"
+    fi ;;
+split)
+    recording || { notify "Not recording"; exit 1; }
+    stop_rec; start_rec && notify "New session" "$(sget dir)" ;;
+apps)
+    pactl -f json list sink-inputs 2>/dev/null | jq -r '.[] |
+        [(.properties["application.name"] // "?"), (.properties["application.process.binary"] // "-"),
+         (.properties["pipewire.access.portal.app_id"] // "-")] | @tsv' | column -t -s$'\t'
+    echo "(APP_MATCH is \"$APP_MATCH\" — edit ~/.config/stream/stream.conf)" ;;
+route)
+    case "${2:-}" in
+    on)  route_on;  notify "Audio routed" ;;
+    off) route_off; notify "Audio routing removed" ;;
+    *)   echo "usage: stream route on|off" >&2; exit 1 ;;
+    esac ;;
+_watch) watch_loop ;;
+*) echo "usage: stream [on|off|toggle|status|rec|split|apps|route on|off]" >&2; exit 1 ;;
+esac

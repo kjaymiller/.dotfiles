@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Print `butt -S`, safely shareable between callers.
+# butt rejects status requests that come too soon after the last accepted one
+# (measured: ~2.25s window; rejections don't extend it) with an "Error: ..."
+# line on stdout. Both `stream` and the waybar module ask, so this:
+#   - serializes callers (flock)
+#   - serves a <1s-old cached copy
+#   - otherwise retries until butt accepts, then refreshes the cache
+#   - `--fresh` drops the cache first (use right after changing state)
+
+dir="${XDG_RUNTIME_DIR:-/tmp}"
+cache="$dir/stream-butt-status.cache"
+lock="$dir/stream-butt-status.lock"
+
+exec 9>"$lock"
+flock -w 8 9 || exit 1
+
+[[ "${1:-}" == "--fresh" ]] && rm -f "$cache"
+
+if [[ -f "$cache" ]]; then
+    now=$(date +%s.%N); mtime=$(stat -c %.3Y "$cache")
+    if awk -v n="$now" -v m="$mtime" 'BEGIN { exit !(n - m < 1.0) }'; then
+        cat "$cache"; exit 0
+    fi
+fi
+
+for _ in $(seq 1 14); do   # up to ~3.5s: longer than butt's window
+    out=$(timeout 3 butt -S 2>/dev/null)
+    if [[ "$out" == *"recording:"* ]]; then
+        printf '%s\n' "$out" | tee "$cache"; exit 0
+    fi
+    sleep 0.25
+done
+
+[[ -f "$cache" ]] && cat "$cache"   # stale beats empty
+exit 1

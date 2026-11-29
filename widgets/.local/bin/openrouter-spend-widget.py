@@ -10,6 +10,7 @@ openrouter-spend.timer).
 """
 
 import json
+import re
 import time
 from pathlib import Path
 
@@ -31,7 +32,7 @@ RELOAD_SECS = 60
 # palette matches deskcal / catppuccin-ish
 ACCENT = "#a979ec"
 TEXT = "#cdd6f4"
-MUTED = "#6c7086"
+MUTED = "#a6adc5"
 MONEY = "#f0c674"
 LINK = "#58a6ff"
 
@@ -84,8 +85,28 @@ def build_markup(data):
         f'<span foreground="{MUTED}">Used {money(used)} · Remain {money(remaining)}</span>'
     )
 
+    # Radius remaining balance (fetched by openrouter-spend-gen.mjs)
+    radius = data.get("radius") or {}
+    if radius.get("error"):
+        lines.append(f'<span foreground="{MUTED}">Radius: {esc(radius["error"])}</span>')
+    elif "available" in radius:
+        lines.append(
+            f'<span foreground="{MUTED}">Radius avail</span>'
+            f'<span foreground="{MONEY}">{money(radius["available"])}</span>'
+        )
+
     stamp = time.strftime("updated %H:%M")
     lines.append(f'<span foreground="{MUTED}" size="x-small">{stamp}</span>')
+
+    # right-align the block: pad every line to the widest visible width
+    def vis(s):
+        t = re.sub(r"<[^>]*>", "", s)
+        for a, b in (("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")):
+            t = t.replace(a, b)
+        return len(t)
+
+    width = max(vis(l) for l in lines)
+    lines = ["\u00a0" * (width - vis(l)) + l for l in lines]
     return "\n".join(lines)
 
 
@@ -96,7 +117,7 @@ def esc(s):
 
 
 class Widget(Gtk.Window):
-    def __init__(self):
+    def __init__(self, monitor=None):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
 
         # transparent window, no background at all — pure text
@@ -118,10 +139,11 @@ class Widget(Gtk.Window):
         self.label.set_use_markup(True)
         self.label.set_valign(Gtk.Align.START)
         # left margin reserves room for the window-drawn logo
-        self.label.set_margin_start(LOGO_PX + 6)
+        if LOGO_PATH.is_file():
+            self.label.set_margin_start(LOGO_PX + 6)
         self.label.set_margin_top(2)
         self.add(self.label)
-        self._logo_svg = self._recolored_logo()
+        self._logo_svg = self._recolored_logo() or None
         self.last = None
         self.connect("draw", self.draw_logo)
 
@@ -130,25 +152,38 @@ class Widget(Gtk.Window):
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.BOTTOM)  # above wallpaper, below windows
         GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
         GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, True)
-        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.TOP, 250)  # below the calendar
+        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.TOP, 34)  # top slot; deskcal sits below
         GtkLayerShell.set_margin(self, GtkLayerShell.Edge.RIGHT, 16)
+        # Pin to a specific output if given, so one window can be shown per monitor
+        if monitor is not None:
+            GtkLayerShell.set_monitor(self, monitor)
 
         self.update(None)
         GLib.timeout_add_seconds(RELOAD_SECS, self.update, None)
         self.show_all()
 
     def _recolored_logo(self):
-        """Inject fill=#a979ec into the SVG once, cache it to ~/.cache."""
-        tmp = Path.home() / ".cache" / "openrouter-spend-logo.svg"
-        svg = LOGO_PATH.read_text()
-        if 'fill="#a979ec"' not in svg:
-            svg = svg.replace("<path ", '<path fill="#a979ec" ', 1)
-        tmp.write_text(svg)
-        return tmp
+        """Inject fill=#a979ec into the SVG once, cache it to ~/.cache.
+        Returns None if the logo file is missing so the widget still works."""
+        if not LOGO_PATH.is_file():
+            print(f"logo: {LOGO_PATH} missing, skipping", flush=True)
+            return None
+        try:
+            tmp = Path.home() / ".cache" / "openrouter-spend-logo.svg"
+            svg = LOGO_PATH.read_text()
+            if 'fill="#a979ec"' not in svg:
+                svg = svg.replace("<path ", '<path fill="#a979ec" ', 1)
+            tmp.write_text(svg)
+            return tmp
+        except Exception as e:
+            print(f"logo: {e}", flush=True)
+            return None
 
     def draw_logo(self, _window, cr):
         """Render the recolored SVG straight into the window's cairo context —
         the same direct approach that worked for the original black logo."""
+        if self._logo_svg is None:
+            return False  # let the default handler draw the label too
         try:
             handle = Rsvg.Handle.new_from_file(str(self._logo_svg))
             rect = Rsvg.Rectangle()
@@ -173,8 +208,15 @@ class Widget(Gtk.Window):
 
 
 def main():
-    win = Widget()
-    win.connect("destroy", Gtk.main_quit)
+    # One window per monitor (layer-shell windows map on a single output)
+    display = Gdk.Display.get_default()
+    n = display.get_n_monitors()
+    windows = []
+    for i in range(max(n, 1)):
+        monitor = display.get_monitor(i) if n > 0 else None
+        win = Widget(monitor)
+        win.connect("destroy", Gtk.main_quit)
+        windows.append(win)
     Gtk.main()
 
 
