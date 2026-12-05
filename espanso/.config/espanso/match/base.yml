@@ -11,10 +11,15 @@ matches:
     replace: "https://linkedin.com/in/kjaymiller"
   - trigger: "kmio"
     replace: "https://kjaymiller.com"
-  - trigger: "addr"
+  - trigger: ";addr"
     replace: "2443 Retreat Close\nMarietta, GA 30066"
   - trigger: ";gmail"
     replace: "kjaymiller@gmail.com"
+  - trigger: ";wk"
+    replace: "jay@fly.io"
+  - trigger: ";bj"
+    replace: ":brain::jar:"
+
     #
   # Date & time
   - trigger: ";date"

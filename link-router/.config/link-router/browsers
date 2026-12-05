@@ -4,5 +4,6 @@ zen|app.zen_browser.zen|Zen|flatpak run app.zen_browser.zen
 firefox|org.mozilla.firefox|Firefox|firefox
 chrome|com.google.Chrome|Chrome|flatpak run com.google.Chrome
 discord|com.discordapp.Discord|Discord|open-in-discord
+slack|com.slack.Slack|Slack|flatpak run com.slack.Slack
 # Profiles work too, e.g.:
 # zen-work|app.zen_browser.zen|Zen (work)|flatpak run app.zen_browser.zen -P "Default Profile"

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# rofi-launcher: Mod+Space entry point.
+# Captures the active tab's URL/og-meta from the focused browser window
+# (via browser-meta.py) BEFORE rofi opens, then hands it to the web modi
+# through $ROFI_WEB_META.
+
+APP_ID=$(niri msg --json focused-window 2>/dev/null | jq -r '.app_id // empty' 2>/dev/null)
+
+meta=""
+in_browser=0
+case "$APP_ID" in
+    *zen*|*chrome*|*Chrom*)
+        in_browser=1
+        meta=$(~/.local/bin/browser-meta.py 2>/dev/null | head -40)
+        ;;
+esac
+
+# in a browser → open straight onto the web modi (current-URL entries);
+# anywhere else → apps
+show=apps
+[ "$in_browser" = 1 ] && [ -n "$meta" ] && show=web
+
+exec env ROFI_WEB_META="$meta" rofi \
+    -show "$show" \
+    -modi "apps:$HOME/.local/bin/rofi-apps,files:$HOME/.local/bin/rofi-files,web:$HOME/.local/bin/rofi-web,audio:$HOME/.local/bin/rofi-audio,sizes:$HOME/.local/bin/rofi-sizes" \
+    -show-icons \
+    -theme "$HOME/.config/rofi/launcher.rasi"

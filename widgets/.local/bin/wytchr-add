@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# wytchr-add — subscribe to a YouTube channel in wytchr (wytchr.kjaymiller.dev)
+#   wytchr-add CHANNEL_URL [PROFILE]
+#
+# Token resolution: $WYTCHR_API_TOKEN → ~/.config/wytchr/token
+# API: POST /channels/add  (form: url, profile?, add_to_favs?) + Bearer token.
+# Success and failure both redirect; a failure redirect carries ?error=…
+set -euo pipefail
+
+url="${1:?usage: wytchr-add CHANNEL_URL [PROFILE]}"
+profile="${2:-}"
+
+token="${WYTCHR_API_TOKEN:-}"
+if [ -z "$token" ] && [ -r "$HOME/.config/wytchr/token" ]; then
+    token="$(<"$HOME/.config/wytchr/token")"
+    token="${token%%[$'\r\n ']*}"
+fi
+if [ -z "$token" ]; then
+    notify-send -u critical "wytchr" "no token — put it in ~/.config/wytchr/token"
+    exit 1
+fi
+
+form=(--data-urlencode "url=$url")
+[ -n "$profile" ] && form+=(--data-urlencode "profile=$profile")
+
+final_url=$(curl -sS --max-time 30 -X POST "https://wytchr.kjaymiller.dev/channels/add" \
+    -H "Authorization: Bearer $token" \
+    "${form[@]}" \
+    -o /dev/null -w '%{redirect_url}')
+# success redirects to "/"; failure redirects to /channels/add?error=…
+[[ "$final_url" == *"error="* ]] || final_url=""
+
+if [[ "$final_url" == *"error="* ]]; then
+    msg=$(python3 -c "import urllib.parse,sys; print(urllib.parse.parse_qs(urllib.parse.urlparse(sys.argv[1]).query).get('error',['?'])[0])" "$final_url" | head -c 200)
+    notify-send -u critical "wytchr" "subscribe failed: $msg"
+    exit 1
+fi
+
+notify-send -a "wytchr" "📺 subscribed" "$url"

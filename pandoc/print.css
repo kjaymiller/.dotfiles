@@ -1,0 +1,8 @@
+/* Base styles for pandoc → PDF (weasyprint) */
+body {
+  font-size: 14pt;
+  line-height: 1.25;
+  font-family: serif;
+  margin: 2cm;
+}
+p { margin: 0 0 1em; }

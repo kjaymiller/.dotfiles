@@ -165,7 +165,7 @@ tooltip label {
   margin: 0.25rem;
 }
 
-#network {
+#custom-network {
   padding: 0 0.5rem;
   margin: 0.25rem;
 }
@@ -174,6 +174,6 @@ tooltip label {
   background-color: rgba(255, 155, 205, 1);
 }
 
-#network:hover {
+#custom-network:hover {
   background-color: rgba(255, 155, 205, 1);
 }

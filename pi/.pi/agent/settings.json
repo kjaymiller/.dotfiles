@@ -1,0 +1,11 @@
+{
+  "lastChangelogVersion": "1.7.0",
+  "defaultProvider": "radius",
+  "defaultModel": "glm-5.3-flash",
+  "hideThinkingBlock": false,
+  "selfUpdateCommand": [
+    "mise",
+    "upgrade",
+    "pi"
+  ]
+}

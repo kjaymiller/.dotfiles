@@ -7,12 +7,14 @@
 # Find app ids with: niri msg windows
 # Alt+Enter in the picker appends a "source" rule here automatically.
 
+url     *://app.slack.com/*         slack
 url     *://discord.gg/*            discord
 url     *://discord.com/channels/*  discord
 url     *://discord.com/invite/*    discord
 url     *://discord.com/users/*     discord
-url     *://meet.google.com/*   chrome
-url     *://*.zoom.us/*         zen
+url     *://meet.google.com/*       chrome
+url     *://*.zoom.us/*             zen
+url     *://brainjar.fly.dev/*    chrome
 source  com.slack.Slack         chrome
 source  com.discordapp.Discord  zen
 default zen

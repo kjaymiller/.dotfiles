@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Ghostty terminal keybind helpers for niri.
+#
+#   ghostty-split split  Mod+T       split the focused terminal: new ghostty
+#                                    below it in the same column, same width
+#   ghostty-split hsplit Shift+Mod+T split horizontally: new ghostty to the
+#                                    right of it, same height
+#
+# Both open a plain Ghostty window instead when the focused window is not
+# Ghostty (including when no Ghostty is open at all).
+#
+# Why reset-window-height matters:
+#   consume-window-into-column appends the window to the right to the BOTTOM of
+#   the focused column, and niri distributes the column height evenly -- but
+#   only across windows at their automatic height. A tile with an explicit
+#   height (e.g. left over from an earlier split) keeps that height while the
+#   others split the remainder, which is what made the new terminal show up as
+#   a sliver/overlap on top of the old one. Resetting to automatic first makes
+#   the consume produce an even split.
+
+is_ghostty() {
+    local app
+    app=$(niri msg -j focused-window | jq -r '.app_id // empty')
+    [[ "$app" == com.mitchellh.ghostty || "$app" == kjay.dock.term* ]]
+}
+
+# Open a plain Ghostty window (niri's default Mod+T behavior).
+new() {
+    niri msg action spawn -- ghostty >/dev/null
+}
+
+# Put every window in the focused column back to automatic height so niri
+# rebalances them evenly.
+reset_column_heights() {
+    local id pos y
+    id=$(niri msg -j focused-window | jq -r '.id')
+    pos=$(niri msg -j focused-window | jq -r '.layout.pos_in_scrolling_layout[0]')
+
+    # Walk the column top to bottom, resetting each tile.
+    niri msg action focus-window --id "$id" >/dev/null
+    sleep 0.1
+    niri msg action reset-window-height >/dev/null 2>&1
+    for _ in $(seq 1 8); do
+        y=$(niri msg -j focused-window | jq -r '.layout.pos_in_scrolling_layout[0]')
+        niri msg action focus-window-down >/dev/null 2>&1 || break
+        sleep 0.05
+        y2=$(niri msg -j focused-window | jq -r '.layout.pos_in_scrolling_layout[0]')
+        [[ "$y2" == "$pos" ]] || break
+        niri msg action reset-window-height >/dev/null 2>&1
+    done
+    niri msg action focus-window --id "$id" >/dev/null
+}
+
+split() {
+    is_ghostty || { new; exit 0; }
+
+    id=$(niri msg -j focused-window | jq -r '.id')
+    col=$(niri msg -j focused-window | jq -r '.layout.pos_in_scrolling_layout[0]')
+
+    # Automatic heights first, so the consumed window gets a fair share.
+    reset_column_heights
+    sleep 0.15
+
+    # New ghostty opens as its own column to the right and takes focus.
+    niri msg action spawn -- ghostty >/dev/null
+    sleep 0.5
+
+    # Pull it into our column: consume appends the window to the right to the
+    # bottom of the focused column.
+    niri msg action focus-window --id "$id" >/dev/null
+    sleep 0.15
+    niri msg action consume-window-into-column >/dev/null
+    sleep 0.3
+
+    # Ensure the column is balanced.
+    reset_column_heights
+    sleep 0.1
+
+    # Focus the new tile: the ghostty in this column that isn't the original.
+    new_id=$(niri msg -j windows \
+        | jq -r --argjson col "$col" --argjson id "$id" \
+            '.[] | select(.layout.pos_in_scrolling_layout[0] == $col and .id != $id) | .id' \
+        | tail -n1)
+    [[ -n "$new_id" ]] && niri msg action focus-window --id "$new_id" >/dev/null
+}
+
+hsplit() {
+    is_ghostty || { new; exit 0; }
+
+    id=$(niri msg -j focused-window | jq -r '.id')
+    halfw=$(niri msg -j focused-window | jq -r '(.layout.tile_size[0] / 2) | floor')
+
+    # New ghostty opens as its own column to the right, focused.
+    niri msg action spawn -- ghostty >/dev/null
+    sleep 0.5
+
+    # Shrink the original column to half width, give the new one the rest.
+    niri msg action focus-window --id "$id" >/dev/null
+    sleep 0.15
+    niri msg action set-column-width "$halfw" >/dev/null
+    sleep 0.15
+    niri msg action focus-column-right >/dev/null
+    sleep 0.15
+    niri msg action set-column-width "$halfw" >/dev/null
+}
+
+case "${1:-}" in
+    split)  split ;;
+    hsplit) hsplit ;;
+    *) echo "usage: ${0##*/} {split|hsplit}" >&2; exit 1 ;;
+esac

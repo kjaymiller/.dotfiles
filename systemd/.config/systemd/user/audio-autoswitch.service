@@ -1,0 +1,13 @@
+[Unit]
+Description=Auto-switch default audio devices on CalDigit dock connect/disconnect
+After=pipewire.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/audio-autoswitch
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

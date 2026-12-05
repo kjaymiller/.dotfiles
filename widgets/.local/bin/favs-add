@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# favs-add — save a bookmark to all-my-favs (favs.kjaymiller.dev)
+#   favs-add URL [TITLE] [DESCRIPTION] [TAGS(comma-sep)]
+#   favs-add --ask URL [TITLE] [DESCRIPTION]   (prompts for tags via rofi;
+#                                              waits for the calling rofi to exit)
+#
+# API key resolution: $AMF_API_KEY → ~/.config/favs/api-key
+# API: POST /api/bookmarks  {url, title, description, source, tags[]}
+set -euo pipefail
+
+ask_tags=0
+if [ "${1:-}" = "--ask" ]; then
+    ask_tags=1
+    shift
+    sleep 1   # let the invoking rofi exit first
+fi
+
+url="${1:?usage: favs-add [--ask] URL [TITLE] [DESCRIPTION] [TAGS]}"
+title="${2:-}"
+desc="${3:-}"
+tags="${4:-}"
+
+if [ "$ask_tags" = 1 ] && [ -z "$tags" ]; then
+    # rofi refuses to start with its own env vars present — clear them
+    tags=$(env -u ROFI_RETV -u ROFI_INFO -u ROFI_DATA \
+        rofi -dmenu -p "favs tags (comma-sep, Esc=none)" 2>/dev/null || true)
+fi
+
+key="${AMF_API_KEY:-}"
+if [ -z "$key" ] && [ -r "$HOME/.config/favs/api-key" ]; then
+    key="$(<"$HOME/.config/favs/api-key")"
+    key="${key%%[$'\r\n ']*}"   # trim trailing newline/space
+fi
+if [ -z "$key" ]; then
+    notify-send -u critical "all-my-favs" "no API key — put it in ~/.config/favs/api-key"
+    exit 1
+fi
+
+json=$(jq -n \
+    --arg url "$url" \
+    --arg title "$title" \
+    --arg desc "$desc" \
+    --arg src "rofi-launcher" \
+    --arg tags "$tags" \
+    '{url: $url,
+      title:      (if $title == "" then null else $title end),
+      description:(if $desc  == "" then null else $desc  end),
+      source:     (if $src   == "" then null else $src   end),
+      tags: (if $tags == "" then [] else ($tags | split(",") | map(gsub("^ +| +$"; "")) | map(select(length > 0))) end)}')
+
+resp=$(curl -sS --max-time 15 -X POST "https://favs.kjaymiller.dev/api/bookmarks" \
+    -H "X-Api-Key: $key" -H "Content-Type: application/json" \
+    -d "$json" 2>&1) && code=0 || code=$?
+
+if [ "$code" -eq 0 ] && echo "$resp" | jq -e '.url' >/dev/null 2>&1; then
+    notify-send -a "all-my-favs" "🔖 saved" "$(echo "$resp" | jq -r '.title // .url')"
+else
+    notify-send -u critical "all-my-favs" "save failed: $(echo "$resp" | head -c 200)"
+    exit 1
+fi

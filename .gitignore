@@ -5,3 +5,5 @@
 AGENTS.md
 .gitattributes
 *.pyc
+pi/.pi/agent/auth.json
+*.gguf

@@ -12,26 +12,26 @@ zshrc = false
 "dnf:libxcb-devel" = "latest"       # needed by wpaperd
 "dnf:libxkbcommon-devel" = "latest" # needed by wpaperd
 "dnf:openssl-devel" = "latest"
-"dnf:perl" = "latest"              # full core-modules bundle — vendored OpenSSL 1.1.1 build (curl-sys, needed by cargo:tickrs)
-                                      # (needs FindBin, File::Compare, … — don't cherry-pick perl-* subpackages)
+"dnf:perl" = "latest"               # full core-modules bundle — vendored OpenSSL 1.1.1 build (curl-sys, needed by cargo:tickrs)
+# (needs FindBin, File::Compare, … — don't cherry-pick perl-* subpackages)
 "dnf:postgresql-server" = "latest"
-"dnf:niri" = "latest"               # Wayland compositor — session config in dotfiles niri/
-"dnf:niri-settings" = "latest"      # niri settings helper
-"dnf:waybar" = "latest"             # status bar (spawned by niri at startup)
-"dnf:rofi" = "latest"               # launcher (Mod+Space; rofi package themes)
+"dnf:niri" = "latest"              # Wayland compositor — session config in dotfiles niri/
+"dnf:niri-settings" = "latest"     # niri settings helper
+"dnf:waybar" = "latest"            # status bar (spawned by niri at startup)
+"dnf:rofi" = "latest"              # launcher (Mod+Space; rofi package themes)
 "dnf:mako" = "latest"
-"dnf:brightnessctl" = "latest"      # brightness keys (XF86MonBrightness*)
-"dnf:playerctl" = "latest"          # media keys (XF86Audio* via MPRIS)
-"dnf:lxpolkit" = "latest"           # polkit agent (spawned by niri at startup)
-"dnf:wayland-devel" = "latest"      # wayland-client.pc — needed by wpaperd
-"dnf:fontconfig-devel" = "latest"   # needed by wpaperd
-"dnf:mesa-libEGL-devel" = "latest"  # egl.pc — needed by wpaperd transitions
-"dnf:butt" = "latest"               # Broadcast Using This Tool — streams to Icecast + records locally (Audio Hijack successor)
-"dnf:qpwgraph" = "latest"           # PipeWire patchbay — route app audio to recorder/stream
-"dnf:helvum" = "latest"             # PipeWire patchbay (alternative to qpwgraph)
-"dnf:pavucontrol" = "latest"        # per-app audio routing (set recording source to a monitor)
-"dnf:audacity" = "latest"           # audio editor for post-production
-"dnf:espanso-wayland" = "latest"    # text-expansion — requires Terra repo (one-time: ~/.dotfiles/bootstrap/install-terra-repo.sh)
+"dnf:brightnessctl" = "latest"     # brightness keys (XF86MonBrightness*)
+"dnf:playerctl" = "latest"         # media keys (XF86Audio* via MPRIS)
+"dnf:lxpolkit" = "latest"          # polkit agent (spawned by niri at startup)
+"dnf:wayland-devel" = "latest"     # wayland-client.pc — needed by wpaperd
+"dnf:fontconfig-devel" = "latest"  # needed by wpaperd
+"dnf:mesa-libEGL-devel" = "latest" # egl.pc — needed by wpaperd transitions
+"dnf:butt" = "latest"              # Broadcast Using This Tool — streams to Icecast + records locally (Audio Hijack successor)
+"dnf:qpwgraph" = "latest"          # PipeWire patchbay — route app audio to recorder/stream
+"dnf:helvum" = "latest"            # PipeWire patchbay (alternative to qpwgraph)
+"dnf:pavucontrol" = "latest"       # per-app audio routing (set recording source to a monitor)
+"dnf:audacity" = "latest"          # audio editor for post-production
+"dnf:espanso-wayland" = "latest"   # text-expansion — requires Terra repo (one-time: ~/.dotfiles/bootstrap/install-terra-repo.sh)
 
 
 [bootstrap.repos]
@@ -45,6 +45,16 @@ dir = "~"
 [tasks.espanso]
 description = "Set up espanso: Terra repo check, dnf install, setcap, systemd service"
 run = "~/.dotfiles/bootstrap/espanso.sh"
+dir = "~"
+
+[tasks.browser-url-launcher]
+description = "Install rofi browser-URL launcher: script symlinks, cdp venv, browser debug-port desktop overrides, creds, niri bind"
+run = "~/.dotfiles/bootstrap/browser-url-launcher.sh"
+dir = "~"
+
+[tasks.llama]
+description = "Download Qwen3.8-27B GGUF base + pi LoRA (via uvx hf) and serve with llama.cpp on port 9931 as qwen3.8-pi"
+run = "~/.dotfiles/bootstrap/deploy-qwen3-8-lara.sh"
 dir = "~"
 
 [tools]
@@ -68,6 +78,7 @@ fzf = "latest"
 gh = "latest"
 glow = "latest"
 gum = "latest"
+pandoc = "latest"                                                                                                                                                                            # markdown → pdf/html/docx (PDF needs an engine, e.g. dnf:texlive-scheme-basic or weasyprint)
 neovim = "latest"
 "aqua:iffse/pay-respects" = "latest"
 pi = "latest"
@@ -82,7 +93,12 @@ ollama = "latest"
 "cargo:wpaperd" = "latest"
 "cargo:wpaperctl" = "latest"
 "cargo:tickrs" = "latest"
+awscli = "latest"
+ripgrep = "latest"
 
 
 [dotfiles]
 "~/.zshrc" = "~/.dotfiles/zsh/.zshrc"
+
+[env]
+EDITOR = "nvim"

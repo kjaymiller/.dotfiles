@@ -4,6 +4,9 @@
 #                     rofi picker fallback)
 #   anything else  -> DuckDuckGo search
 
+# DEBUG: log every invocation (remove once rofi flow verified)
+{ echo "$(date +%T) retv=${ROFI_RETV:-} argc=$# arg1=[$1] info=[${ROFI_INFO:-}] meta_len=${#ROFI_WEB_META}"; } >> /tmp/rofi-web-debug.log
+
 is_url() {
     local s="$1"
     [[ "$s" == *[[:space:]]* ]] && return 1
@@ -19,13 +22,146 @@ is_url() {
     return 1
 }
 
+STATE="$HOME/.cache/rofi-web-favs-state"
+TAGS_ROW="↵ type tags above, then press Enter"
+
+# SPA guard: sites like YouTube don't rewrite <meta property="og:*"> on soft
+# navigation, so og:url can lag behind the live URL. If they disagree (after
+# light normalization) the og:/twitter: tags describe a previous page state —
+# ignore them and fall back to document.title.
+norm_url() { sed 's|^https\?://||; s|^www\.||; s|/$||' <<<"$1"; }
+og_is_stale() {
+    local live og
+    live=$(norm_url "$1")
+    og=$(sed -n 's/^og:url=//p' <<<"$2" | head -1)
+    [ -n "$og" ] || return 1                       # no og:url → nothing stale
+    og=$(norm_url "$og")
+    [ "$og" = "$live" ] && return 1               # exact match → fresh
+    # live URL may just carry extra params (e.g. &t=90s timestamp)
+    [ "${og%%\&*}" = "${live%%\&*}" ] && return 1
+    return 0                                        # og:url disagrees → stale
+}
+
+# yt title via public oEmbed (no API key), cached per-URL in ~/.cache.
+yt_fetch_title() {  # $1=url → prints title or empty
+    local cache="$HOME/.cache/rofi-web-titles" key t
+    mkdir -p "$cache"
+    key=$(printf %s "$1" | md5sum | cut -d' ' -f1)
+    if [ -s "$cache/$key" ]; then cat "$cache/$key"; return; fi
+    t=$(curl -sS --max-time 3 \
+        "https://www.youtube.com/oembed?format=json&url=$(jq -rn --arg u "$1" '$u|@uri')" \
+        2>/dev/null | jq -r '.title // empty' 2>/dev/null)
+    [ -n "$t" ] && printf '%s' "$t" > "$cache/$key"
+    [ -n "$t" ] && printf '%s' "$t"
+}
+
+# best title for a stale-og YouTube page: document.title can lag at the
+# generic "YouTube" right after SPA navigation → fall back to oEmbed.
+fresh_label() {  # $1=url $2=pg_title → prints title or empty
+    local url="$1" t="$2"
+    case "$url" in
+        *youtube.com/watch*|*youtu.be/*|*youtube.com/shorts*)
+            if [ -z "$t" ] || [ "$t" = "YouTube" ]; then
+                t=$(yt_fetch_title "$url")
+            fi ;;
+    esac
+    [ -n "$t" ] && printf '%s' "$t"
+}
+
 case "${ROFI_RETV:-0}" in
 0)
+    rm -f "$STATE"                       # stale tags-mode state (Esc'd out)
     echo -en "\0prompt\x1fweb\n"
     echo -en "\0message\x1fURL opens via link-router rules · anything else searches DuckDuckGo\n"
+    # current tab of the focused browser window, captured by rofi-launcher
+    if [ -n "${ROFI_WEB_META:-}" ]; then
+        cur_url=$(sed -n 's/^url=//p' <<<"$ROFI_WEB_META" | head -1)
+        if [ -n "$cur_url" ]; then
+            og_title=$(sed -n 's/^og:title=//p'          <<<"$ROFI_WEB_META" | head -1)
+            tw_title=$(sed -n 's/^twitter:title=//p'     <<<"$ROFI_WEB_META" | head -1)
+            pg_title=$(sed -n 's/^title=//p'             <<<"$ROFI_WEB_META" | head -1)
+            og_desc=$(sed -n 's/^og:description=//p'     <<<"$ROFI_WEB_META" | head -1)
+            tw_desc=$(sed -n 's/^twitter:description=//p' <<<"$ROFI_WEB_META" | head -1)
+            if og_is_stale "$cur_url" "$ROFI_WEB_META"; then
+                label=$(fresh_label "$cur_url" "$pg_title")
+                desc=""
+            else
+                label=${og_title:-${tw_title:-$pg_title}}
+                desc=${og_desc:-$tw_desc}
+            fi
+            msg="current: $cur_url"
+            [ -n "$desc" ] && msg="$msg · ${desc:0:120}"
+            echo -en "\0message\x1f${msg//[/（}\n"
+            echo "🔗 ${label:-$cur_url}"
+            echo -en "\0info\x1f$cur_url\n"
+            # save to all-my-favs (favs.kjaymiller.dev)
+            echo "⭐ Save to all-my-favs"
+            echo -en "\0info\x1famf\t$cur_url\t$label\t$desc\n"
+            # subscribe to the channel on wytchr (YouTube URLs only)
+            if [[ "$cur_url" =~ ^(https?://)?(www\.)?(youtube\.com|youtu\.be)/ ]]; then
+                echo "📺 Subscribe on wytchr"
+                echo -en "\0info\x1fwytchr\t$cur_url\n"
+            fi
+        fi
+    fi
     ;;
 1 | 2)
-    q="${1:-}"
+    sel="${1:-}"
+    meta="${ROFI_WEB_META:-}"
+
+    render_tags_view() {
+        echo -en "\0prompt\x1ffavs tags\n"
+        echo -en "\0message\x1fSaving: ${2:-$1} — type tags (comma-separated), Enter = save, Esc = cancel\n"
+        echo "$TAGS_ROW"
+    }
+
+    # tags mode: the typed input is the tags
+    if [ "${ROFI_RETV:-0}" = 2 ] && [ -f "$STATE" ]; then
+        IFS=$'\t' read -r u t d < "$STATE"
+        rm -f "$STATE"
+        coproc (setsid "$HOME/.local/bin/favs-add" "$u" "$t" "$d" "$sel" >/dev/null 2>&1)
+        exit 0
+    fi
+
+    case "$sel" in
+        "$TAGS_ROW")
+            # marker row selected — just re-render the tags view
+            [ -f "$STATE" ] && { IFS=$'\t' read -r u t d < "$STATE"; render_tags_view "$u" "$t"; }
+            exit 0
+            ;;
+        "🔗 "*)
+            # open the captured current tab — read the fresh url from meta
+            # directly (ROFI_INFO has been observed coming through empty)
+            u=$(sed -n 's/^url=//p' <<<"$meta" | head -1)
+            [ -z "$u" ] && exit 0
+            coproc (setsid link-router "$u" >/dev/null 2>&1)
+            exit 0
+            ;;
+        "⭐ "*)
+            u=$(sed -n 's/^url=//p' <<<"$meta" | head -1)
+            if og_is_stale "$u" "$meta"; then
+                t=$(fresh_label "$u" "$(sed -n 's/^title=//p' <<<"$meta" | head -1)")
+                d=""
+            else
+                t=$(sed -n 's/^og:title=//p'          <<<"$meta" | head -1)
+                t=${t:-$(sed -n 's/^twitter:title=//p' <<<"$meta" | head -1)}
+                t=${t:-$(sed -n 's/^title=//p'         <<<"$meta" | head -1)}
+                d=$(sed -n 's/^og:description=//p'     <<<"$meta" | head -1)
+                d=${d:-$(sed -n 's/^twitter:description=//p' <<<"$meta" | head -1)}
+            fi
+            [ -z "$u" ] && exit 0
+            printf '%s\t%s\t%s\n' "$u" "$t" "$d" > "$STATE"
+            render_tags_view "$u" "$t"
+            exit 0
+            ;;
+        "📺 "*)
+            u=$(sed -n 's/^url=//p' <<<"$meta" | head -1)
+            [ -z "$u" ] && exit 0
+            coproc (setsid "$HOME/.local/bin/wytchr-add" "$u" >/dev/null 2>&1)
+            exit 0
+            ;;
+    esac
+    q="${ROFI_INFO:-$sel}"
     [ -z "$q" ] && exit 0
     if is_url "$q"; then
         case "$q" in
